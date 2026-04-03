@@ -108,7 +108,7 @@ This is not a hackathon demo — it is the foundation of a fundable protocol in 
 
 ---
 
-## Submitted Workflow (MVP)
+## Submitted Workflow
 
 ```mermaid
 graph TD

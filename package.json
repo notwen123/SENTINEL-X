@@ -8,6 +8,8 @@
     "register": "npx ts-node scripts/register-agent.ts",
     "run-agent": "npx ts-node scripts/run-agent.ts",
     "dashboard": "npx ts-node scripts/dashboard.ts",
+    "demo": "npx ts-node scripts/demo-killswitch.ts",
+    "demo:poison": "POISON_TEST=true npx ts-node scripts/run-agent.ts",
     "test": "npx hardhat test"
   },
   "dependencies": {

@@ -41,4 +41,4 @@ Implementation Checklist for 1st Place:
 Registry: Mint two Agent IDs on the ERC-8004 Identity Registry immediately.
 MCP Integration: Run the Kraken CLI as an MCP server to let your LLM interact via natural language "Intents."
 Risk Router: Hard-code your "Stop-Loss" logic into the Risk Router contract so it’s physically impossible for your agent to lose the sandbox capital.
-PRISM Credits: Use the LABLAB code on prismapi.ai to get the 15k calls needed for high-frequency sentiment analysis.
+PRISM Credits: Use the LABLAB code on prismapi.ai to get the 15k calls needed for high-frequency sentiment analysis

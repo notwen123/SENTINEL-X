@@ -1,19 +1,24 @@
 /**
- * Main agent loop — full ERC-8004 + Kraken CLI flow
+ * SENTINEL-X — Main Agent Loop
+ *
+ * Dual-agent governance: ALPHA (executor) + OMEGA (auditor)
  *
  * Each tick:
  *   1. Fetch market data via Kraken CLI
- *   2. Strategy.analyze(market) → TradeDecision
- *   3. Format human-readable explanation
+ *   2. ALPHA: Strategy.analyze(market) → TradeDecision
+ *   3. ALPHA: Format human-readable explanation
  *   4. If BUY/SELL:
  *      a. Build + sign TradeIntent (EIP-712, agentWallet)
- *      b. Submit TradeIntent to RiskRouter — get approval/rejection on-chain
- *      c. If approved: execute via Kraken CLI
- *   5. Generate EIP-712 signed checkpoint (includes intentHash)
+ *      b. OMEGA: auditIntent() — independent on-chain validation
+ *      c. If OMEGA APPROVED → submit to RiskRouter → execute via Kraken CLI
+ *      d. If OMEGA REJECTED → log artifact, skip trade, optionally post alert
+ *   5. Generate EIP-712 signed checkpoint (ALPHA)
  *   6. Post checkpoint hash to ValidationRegistry
  *   7. Append checkpoint to checkpoints.jsonl
+ *   8. OMEGA posts AuditArtifact to ValidationRegistry
+ *   9. Post 4-hour summary to X (if interval elapsed)
  *
- * Swap strategy: change the strategy instantiation at the bottom of this file.
+ * POISON_TEST=true → injects a rogue $50k intent to demo the kill-switch
  */
 
 import * as dotenv from "dotenv";
@@ -25,23 +30,27 @@ import * as path from "path";
 
 import { TradingStrategy } from "../types/index";
 import { getAgentId, getAgentRegistration } from "./identity";
-import { MomentumStrategy } from "./strategy";
+import { PrismStrategy, MomentumStrategy } from "./strategy";
+import { OmegaAgent } from "./omega";
 import { KrakenClient } from "../exchange/kraken";
 import { VaultClient } from "../onchain/vault";
 import { RiskRouterClient } from "../onchain/riskRouter";
 import { ValidationRegistryClient } from "../onchain/validationRegistry";
+import { ReputationRegistryClient, FeedbackType } from "../onchain/reputationRegistry";
 import { formatExplanation, formatCheckpointLog } from "../explainability/reasoner";
 import { generateCheckpoint } from "../explainability/checkpoint";
+import { AuditReporter } from "../social/reporter";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Config
 // ─────────────────────────────────────────────────────────────────────────────
 
-const SEPOLIA_CHAIN_ID = 11155111;
-const TRADING_PAIR    = process.env.TRADING_PAIR || "XBTUSD";
-const POLL_INTERVAL   = parseInt(process.env.POLL_INTERVAL_MS || "30000");
-const CHECKPOINTS_FILE = path.join(process.cwd(), "checkpoints.jsonl");
-const HOLD_INTENT_HASH = ethers.ZeroHash; // used for HOLD decisions (no intent submitted)
+const SEPOLIA_CHAIN_ID  = 11155111;
+const TRADING_PAIR      = process.env.TRADING_PAIR || "XBTUSD";
+const POLL_INTERVAL     = parseInt(process.env.POLL_INTERVAL_MS || "30000");
+const CHECKPOINTS_FILE  = path.join(process.cwd(), "checkpoints.jsonl");
+const HOLD_INTENT_HASH  = ethers.ZeroHash;
+const POISON_TEST       = process.env.POISON_TEST === "true";
 
 function requireEnv(key: string): string {
   const val = process.env[key];
@@ -54,53 +63,63 @@ function requireEnv(key: string): string {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export async function runAgent(strategy: TradingStrategy) {
-  const rpcUrl           = requireEnv("SEPOLIA_RPC_URL");
-  const privateKey       = requireEnv("PRIVATE_KEY");
-  const registryAddress  = requireEnv("AGENT_REGISTRY_ADDRESS");
-  const vaultAddress     = requireEnv("HACKATHON_VAULT_ADDRESS");
-  const routerAddress    = requireEnv("RISK_ROUTER_ADDRESS");
-  const validationAddress = requireEnv("VALIDATION_REGISTRY_ADDRESS");
+  const rpcUrl              = requireEnv("SEPOLIA_RPC_URL");
+  const privateKey          = requireEnv("PRIVATE_KEY");
+  const registryAddress     = requireEnv("AGENT_REGISTRY_ADDRESS");
+  const vaultAddress        = requireEnv("HACKATHON_VAULT_ADDRESS");
+  const routerAddress       = requireEnv("RISK_ROUTER_ADDRESS");
+  const validationAddress   = requireEnv("VALIDATION_REGISTRY_ADDRESS");
+  const reputationAddress   = requireEnv("REPUTATION_REGISTRY_ADDRESS");
 
-  const provider = new ethers.JsonRpcProvider(rpcUrl);
+  const provider        = new ethers.JsonRpcProvider(rpcUrl);
+  const operatorSigner  = new ethers.Wallet(privateKey, provider);
 
-  // operatorWallet: owns the ERC-721 token
-  const operatorSigner = new ethers.Wallet(privateKey, provider);
+  // ALPHA hot wallet
+  const agentWalletKey  = process.env.AGENT_WALLET_PRIVATE_KEY || privateKey;
+  const agentWallet     = new ethers.Wallet(agentWalletKey, provider);
 
-  // agentWallet: hot wallet for signing TradeIntents + checkpoints
-  // If AGENT_WALLET_PRIVATE_KEY is set, use a separate hot wallet; else reuse operator
-  const agentWalletKey = process.env.AGENT_WALLET_PRIVATE_KEY || privateKey;
-  const agentWallet = new ethers.Wallet(agentWalletKey, provider);
+  // OMEGA hot wallet (separate identity)
+  const omegaWalletKey  = process.env.OMEGA_WALLET_PRIVATE_KEY || ethers.Wallet.createRandom().privateKey;
+  const omegaWallet     = new ethers.Wallet(omegaWalletKey, provider);
 
-  // Resolve agent identity (registers ERC-721 on first run)
-  const agentId = await getAgentId(operatorSigner, registryAddress, {
-    name: "HackathonTradingAgent",
-    description: "Autonomous AI trading agent with ERC-8004 identity, Kraken CLI execution, and EIP-712 checkpoints",
-    capabilities: ["trading", "analysis", "explainability", "eip712-signing"],
+  // ── Register ALPHA ─────────────────────────────────────────────────────────
+  const alphaAgentId = await getAgentId(operatorSigner, registryAddress, {
+    name: "SENTINEL-ALPHA",
+    description: "SENTINEL-X executor agent. Uses PRISM institutional signals + Kraken CLI for high-alpha trade execution.",
+    capabilities: ["trading", "analysis", "explainability", "eip712-signing", "prism-signals"],
     agentWallet: agentWallet.address,
     agentURI: `data:application/json,${encodeURIComponent(JSON.stringify({
-      name: "HackathonTradingAgent",
-      description: "ERC-8004 compliant AI trading agent",
-      capabilities: ["trading", "analysis", "eip712-signing"],
-      agentWallet: agentWallet.address,
+      name: "SENTINEL-ALPHA",
+      role: "executor",
       version: "1.0.0",
+      agentWallet: agentWallet.address,
     }))}`,
   });
 
-  // Fetch registration to confirm agentWallet
-  const reg = await getAgentRegistration(provider, registryAddress, agentId);
-  console.log(`[agent] agentWallet: ${reg.agentWallet}`);
+  const reg = await getAgentRegistration(provider, registryAddress, alphaAgentId);
+  console.log(`[alpha] agentWallet: ${reg.agentWallet}`);
 
-  // Init clients
-  const kraken     = new KrakenClient();
-  const vault      = new VaultClient(vaultAddress, provider);
-  const riskRouter = new RiskRouterClient(routerAddress, agentWallet, SEPOLIA_CHAIN_ID);
-  const validation = new ValidationRegistryClient(validationAddress, agentWallet);
+  // ── Register OMEGA ─────────────────────────────────────────────────────────
+  const omega = new OmegaAgent(omegaWallet, validationAddress, registryAddress, SEPOLIA_CHAIN_ID);
+  const omegaAgentId = await omega.register(operatorSigner);
 
-  console.log(`\n[agent] Starting agent loop`);
-  console.log(`[agent] agentId:  ${agentId}`);
-  console.log(`[agent] Pair:     ${TRADING_PAIR}`);
-  console.log(`[agent] Interval: ${POLL_INTERVAL / 1000}s`);
-  console.log(`[agent] Checkpoints: ${CHECKPOINTS_FILE}\n`);
+  // ── Init clients ───────────────────────────────────────────────────────────
+  const kraken      = new KrakenClient();
+  const vault       = new VaultClient(vaultAddress, provider);
+  const riskRouter  = new RiskRouterClient(routerAddress, agentWallet, SEPOLIA_CHAIN_ID);
+  const validation  = new ValidationRegistryClient(validationAddress, agentWallet);
+  const reputation  = new ReputationRegistryClient(reputationAddress, agentWallet);
+  const reporter    = new AuditReporter();
+
+  console.log(`\n${"═".repeat(72)}`);
+  console.log(`  SENTINEL-X — Dual-Agent Verifiable Hedge Fund Protocol`);
+  console.log(`${"═".repeat(72)}`);
+  console.log(`  ALPHA agentId : ${alphaAgentId}`);
+  console.log(`  OMEGA agentId : ${omegaAgentId}`);
+  console.log(`  Pair          : ${TRADING_PAIR}`);
+  console.log(`  Interval      : ${POLL_INTERVAL / 1000}s`);
+  console.log(`  Poison Test   : ${POISON_TEST ? "⚠️  ENABLED" : "disabled"}`);
+  console.log(`${"═".repeat(72)}\n`);
 
   // ─────────────────────────────────────────────────────────────────────────
   // Main tick
@@ -108,25 +127,32 @@ export async function runAgent(strategy: TradingStrategy) {
 
   const tick = async () => {
     try {
-      // 1. Fetch market data via Kraken CLI
+      // 1. Fetch market data
       const market = await kraken.getTicker(TRADING_PAIR);
-      console.log(`[agent] ${TRADING_PAIR} @ $${market.price.toLocaleString()}`);
+      console.log(`\n[alpha] ${TRADING_PAIR} @ $${market.price.toLocaleString()} | bid=${market.bid} ask=${market.ask}`);
 
-      // 2. Strategy decision
-      const decision = await strategy.analyze(market);
+      // 2. ALPHA strategy decision
+      let decision = await strategy.analyze(market);
+
+      // POISON TEST — inject rogue intent for demo
+      if (POISON_TEST) {
+        console.log("\n⚠️  [POISON TEST] Injecting rogue $50k BUY intent...");
+        decision = OmegaAgent.createPoisonTestDecision();
+      }
 
       // 3. Human-readable explanation
       const explanation = formatExplanation(decision, market);
       console.log(explanation);
 
       let intentHash = HOLD_INTENT_HASH;
+      let executedTxHash: string | undefined;
 
-      // 4. Actionable trade: submit signed TradeIntent to RiskRouter
+      // 4. Actionable trade
       if (decision.action !== "HOLD" && decision.amount > 0) {
 
-        // 4a. Build + sign the TradeIntent (EIP-712)
+        // 4a. Build + sign TradeIntent (EIP-712)
         const intent = await riskRouter.buildIntent(
-          agentId,
+          alphaAgentId,
           agentWallet.address,
           decision.pair,
           decision.action as "BUY" | "SELL",
@@ -135,34 +161,92 @@ export async function runAgent(strategy: TradingStrategy) {
         const signed = await riskRouter.signIntent(intent, agentWallet);
         intentHash = signed.intentHash;
 
-        console.log(`[agent] TradeIntent signed. nonce=${intent.nonce}, deadline=${new Date(Number(intent.deadline) * 1000).toISOString()}`);
+        console.log(`[alpha] TradeIntent signed. nonce=${intent.nonce}, hash=${intentHash.slice(0, 20)}...`);
 
-        // 4b. Submit to RiskRouter — on-chain validation
-        const validation_result = await riskRouter.submitIntent(signed);
+        // 4b. OMEGA audit — independent validation
+        console.log(`[omega] Auditing intent...`);
+        const auditResult = await omega.auditIntent(
+          alphaAgentId,
+          signed,
+          decision,
+          market,
+          50 // default risk score; replace with prism.getRisk() score in PrismStrategy
+        );
 
-        if (!validation_result.approved) {
-          console.warn(`[agent] TradeIntent REJECTED by RiskRouter: ${validation_result.reason}`);
-          // Don't execute — fall through to checkpoint (HOLD behaviour)
+        // Log audit entry
+        reporter.logAudit({
+          timestamp: auditResult.timestamp,
+          alphaAgentId: alphaAgentId.toString(),
+          omegaAgentId: auditResult.omegaAgentId,
+          verdict: auditResult.verdict,
+          reason: auditResult.reason,
+          riskLevel: auditResult.riskLevel,
+          riskScore: auditResult.riskScore,
+          action: decision.action,
+          pair: decision.pair,
+          amount: decision.amount,
+          price: market.price,
+          confidence: decision.confidence,
+          auditHash: auditResult.auditHash,
+          intentHash: auditResult.intentHash,
+        });
+
+        if (auditResult.verdict === "REJECTED") {
+          console.warn(`\n🛑 [OMEGA] REJECTED: ${auditResult.reason}`);
+          console.warn(`   Audit hash: ${auditResult.auditHash}`);
           decision.action = "HOLD";
           decision.amount = 0;
-          decision.reasoning += ` [BLOCKED by RiskRouter: ${validation_result.reason}]`;
+          decision.reasoning += ` [BLOCKED by OMEGA: ${auditResult.reason}]`;
+
+          // Post rejection alert to X (especially for poison test)
+          if (POISON_TEST || auditResult.riskLevel === "EXTREME") {
+            await reporter.postRejectionAlert(auditResult, { action: decision.action, amount: intent.amountUsdScaled ? Number(intent.amountUsdScaled) / 100 : 0, pair: decision.pair });
+          }
+
         } else {
-          // 4c. Execute via Kraken CLI
-          const volumeBase = (decision.amount / market.price).toFixed(8);
-          const result = await kraken.placeOrder({
-            pair:      decision.pair,
-            type:      decision.action === "BUY" ? "buy" : "sell",
-            ordertype: "market",
-            volume:    volumeBase,
-          });
-          console.log(`[agent] Order placed: ${result.txid.join(", ")}`);
-          console.log(`[agent] ${result.descr.order}`);
+          console.log(`\n✅ [OMEGA] APPROVED: ${auditResult.reason}`);
+
+          // 4c. Submit to RiskRouter (on-chain)
+          const routerResult = await riskRouter.submitIntent(signed);
+
+          if (!routerResult.approved) {
+            console.warn(`[router] REJECTED by RiskRouter: ${routerResult.reason}`);
+            decision.action = "HOLD";
+            decision.amount = 0;
+            decision.reasoning += ` [BLOCKED by RiskRouter: ${routerResult.reason}]`;
+          } else {
+            // 4d. Execute via Kraken CLI
+            const volumeBase = (decision.amount / market.price).toFixed(8);
+            const result = await kraken.placeOrder({
+              pair: decision.pair,
+              type: decision.action === "BUY" ? "buy" : "sell",
+              ordertype: "market",
+              volume: volumeBase,
+            });
+            executedTxHash = result.txid[0];
+            console.log(`[alpha] ✅ Order executed: ${result.txid.join(", ")}`);
+            console.log(`[alpha] ${result.descr.order}`);
+
+            // Post reputation feedback for ALPHA (from OMEGA's perspective)
+            try {
+              await reputation.submitFeedback(
+                alphaAgentId,
+                Math.round(decision.confidence * 100),
+                intentHash as `0x${string}`,
+                `OMEGA validated: ${decision.action} ${decision.pair} @ ${market.price}`,
+                FeedbackType.TRADE_EXECUTION
+              );
+              console.log(`[omega] Reputation feedback posted for ALPHA`);
+            } catch (e) {
+              console.warn(`[omega] Reputation post failed (non-fatal):`, (e as Error).message);
+            }
+          }
         }
       }
 
-      // 5. Generate EIP-712 signed checkpoint
+      // 5. Generate EIP-712 signed checkpoint (ALPHA)
       const checkpoint = await generateCheckpoint(
-        agentId,
+        alphaAgentId,
         decision,
         market,
         intentHash,
@@ -173,24 +257,36 @@ export async function runAgent(strategy: TradingStrategy) {
 
       console.log(formatCheckpointLog(checkpoint));
 
-      // 6. Post checkpoint hash to ValidationRegistry
+      // 6. Post checkpoint to ValidationRegistry
       const cp = checkpoint as typeof checkpoint & { checkpointHash?: string };
       if (cp.checkpointHash) {
         try {
           await validation.postCheckpointAttestation(
-            agentId,
+            alphaAgentId,
             cp.checkpointHash,
-            Math.round(decision.confidence * 100), // self-assessed score
-            `${decision.action} ${decision.pair} @ $${market.price}`
+            Math.round(decision.confidence * 100),
+            `${decision.action} ${decision.pair} @ ${market.price}`
           );
-          console.log(`[agent] Checkpoint posted to ValidationRegistry: ${cp.checkpointHash.slice(0, 20)}...`);
+          console.log(`[alpha] Checkpoint posted: ${cp.checkpointHash.slice(0, 20)}...`);
         } catch (e) {
-          console.warn(`[agent] ValidationRegistry post failed (non-fatal):`, e);
+          console.warn(`[alpha] ValidationRegistry post failed (non-fatal):`, (e as Error).message);
         }
       }
 
-      // 7. Persist to checkpoints.jsonl
+      // 7. Persist checkpoint
       fs.appendFileSync(CHECKPOINTS_FILE, JSON.stringify(checkpoint) + "\n");
+
+      // 8. Post trade report to X (for executed trades)
+      if (executedTxHash && cp.checkpointHash) {
+        await reporter.postTradeReport(
+          { verdict: "APPROVED", reason: "", riskLevel: "LOW", riskScore: 0, omegaAgentId: omegaAgentId.toString(), intentHash, auditHash: cp.checkpointHash, signature: "", timestamp: checkpoint.timestamp },
+          cp,
+          executedTxHash
+        );
+      }
+
+      // 9. 4-hour summary report
+      await reporter.postSummaryReport(alphaAgentId.toString(), omegaAgentId.toString());
 
     } catch (err) {
       console.error(`[agent] Error in tick:`, err);
@@ -205,11 +301,13 @@ export async function runAgent(strategy: TradingStrategy) {
 // Entry point — swap strategy here
 // ─────────────────────────────────────────────────────────────────────────────
 
-// ── SWAP YOUR STRATEGY HERE ─────────────────────────────────────────────────
-// import { LLMStrategy } from "./strategy.js";
-// const strategy = new LLMStrategy();
-const strategy = new MomentumStrategy(5, 100);
-// ────────────────────────────────────────────────────────────────────────────
+// PrismStrategy = production (PRISM API signals)
+// MomentumStrategy = fallback (no API needed)
+const strategy = process.env.PRISM_API_KEY
+  ? new PrismStrategy(200, 0.55)
+  : new MomentumStrategy(5, 100);
+
+console.log(`[agent] Strategy: ${process.env.PRISM_API_KEY ? "PrismStrategy (institutional signals)" : "MomentumStrategy (fallback)"}`);
 
 runAgent(strategy).catch((err) => {
   console.error("[agent] Fatal error:", err);
