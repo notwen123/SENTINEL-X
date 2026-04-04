@@ -40,6 +40,8 @@ import { ReputationRegistryClient, FeedbackType } from "../onchain/reputationReg
 import { formatExplanation, formatCheckpointLog } from "../explainability/reasoner";
 import { generateCheckpoint } from "../explainability/checkpoint";
 import { AuditReporter } from "../social/reporter";
+import { DbClient } from "../db/client";
+import { tradeQueue } from "../queue/engine";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Config
@@ -111,6 +113,29 @@ export async function runAgent(strategy: TradingStrategy) {
   const reputation  = new ReputationRegistryClient(reputationAddress, agentWallet);
   const reporter    = new AuditReporter();
 
+  // ── Init DB ──────────────────────────────────────────────────────────────
+  await DbClient.init();
+
+  // Upsert ALPHA
+  await DbClient.upsertAgent({
+    agentId: alphaAgentId,
+    name: "SENTINEL-ALPHA",
+    role: "executor",
+    version: "1.0.0",
+    address: agentWallet.address,
+    metadata: { capabilities: ["trading", "prism-signals"] },
+  });
+
+  // Upsert OMEGA
+  await DbClient.upsertAgent({
+    agentId: omegaAgentId,
+    name: "SENTINEL-OMEGA",
+    role: "auditor",
+    version: "1.0.0",
+    address: omegaWallet.address,
+    metadata: { riskManifesto: "hard-coded TS" },
+  });
+
   console.log(`\n${"═".repeat(72)}`);
   console.log(`  SENTINEL-X — Dual-Agent Verifiable Hedge Fund Protocol`);
   console.log(`${"═".repeat(72)}`);
@@ -163,6 +188,19 @@ export async function runAgent(strategy: TradingStrategy) {
 
         console.log(`[alpha] TradeIntent signed. nonce=${intent.nonce}, hash=${intentHash.slice(0, 20)}...`);
 
+        // Record intent in DB
+        await DbClient.recordIntent(
+          intentHash,
+          alphaAgentId,
+          decision.pair,
+          decision.action,
+          intent.amountUsdScaled,
+          intent.nonce,
+          intent.deadline,
+          signed.signature,
+          decision
+        );
+
         // 4b. OMEGA audit — independent validation
         console.log(`[omega] Auditing intent...`);
         const auditResult = await omega.auditIntent(
@@ -191,6 +229,9 @@ export async function runAgent(strategy: TradingStrategy) {
           intentHash: auditResult.intentHash,
         });
 
+        // Record audit result in DB
+        await DbClient.recordAudit(auditResult);
+
         if (auditResult.verdict === "REJECTED") {
           console.warn(`\n🛑 [OMEGA] REJECTED: ${auditResult.reason}`);
           console.warn(`   Audit hash: ${auditResult.auditHash}`);
@@ -215,17 +256,21 @@ export async function runAgent(strategy: TradingStrategy) {
             decision.amount = 0;
             decision.reasoning += ` [BLOCKED by RiskRouter: ${routerResult.reason}]`;
           } else {
-            // 4d. Execute via Kraken CLI
+            // 4d. Queue execution via BullMQ (reliable, retries)
             const volumeBase = (decision.amount / market.price).toFixed(8);
-            const result = await kraken.placeOrder({
+            await tradeQueue.add(`trade-${intentHash.slice(0, 8)}`, {
+              intentHash,
               pair: decision.pair,
-              type: decision.action === "BUY" ? "buy" : "sell",
-              ordertype: "market",
-              volume: volumeBase,
+              action: decision.action,
+              volume: Number(volumeBase),
+              price: market.price,
+              amountUsd: decision.amount
             });
-            executedTxHash = result.txid[0];
-            console.log(`[alpha] ✅ Order executed: ${result.txid.join(", ")}`);
-            console.log(`[alpha] ${result.descr.order}`);
+            
+            console.log(`[alpha] ✅ Order queued for execution: ${intentHash.slice(0, 20)}...`);
+
+            // Note: Execution results (txId) will be recorded in DB by the BullMQ worker.
+            executedTxHash = "QUEUED"; // Temporary placeholder
 
             // Post reputation feedback for ALPHA (from OMEGA's perspective)
             try {
@@ -268,6 +313,16 @@ export async function runAgent(strategy: TradingStrategy) {
             `${decision.action} ${decision.pair} @ ${market.price}`
           );
           console.log(`[alpha] Checkpoint posted: ${cp.checkpointHash.slice(0, 20)}...`);
+
+          // Record checkpoint in DB
+          await DbClient.recordCheckpoint(
+            cp.checkpointHash,
+            alphaAgentId,
+            intentHash,
+            market,
+            checkpoint.signature,
+            checkpoint.timestamp
+          );
         } catch (e) {
           console.warn(`[alpha] ValidationRegistry post failed (non-fatal):`, (e as Error).message);
         }

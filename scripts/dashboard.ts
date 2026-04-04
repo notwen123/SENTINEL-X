@@ -16,21 +16,11 @@ import * as dotenv from "dotenv";
 dotenv.config();
 
 import { ethers } from "ethers";
-import * as fs from "fs";
-import * as path from "path";
 import { ReputationRegistryClient } from "../src/onchain/reputationRegistry";
 import { ValidationRegistryClient } from "../src/onchain/validationRegistry";
-import { TradeCheckpoint } from "../src/types/index";
-import { AuditLogEntry } from "../src/social/reporter";
+import { DbClient } from "../src/db/client";
 
-const CHECKPOINTS_FILE = path.join(process.cwd(), "checkpoints.jsonl");
-const AUDIT_LOG_FILE   = path.join(process.cwd(), "audit-log.jsonl");
 const REFRESH_MS       = 10000;
-
-function readJsonl<T>(file: string, n = 20): T[] {
-  if (!fs.existsSync(file)) return [];
-  return fs.readFileSync(file, "utf-8").split("\n").filter(Boolean).slice(-n).map((l) => JSON.parse(l));
-}
 
 function clearScreen() {
   process.stdout.write("\x1Bc");
@@ -75,12 +65,12 @@ async function render() {
     } catch { /* offline */ }
   }
 
-  const checkpoints = readJsonl<TradeCheckpoint>(CHECKPOINTS_FILE, 20);
-  const audits      = readJsonl<AuditLogEntry>(AUDIT_LOG_FILE, 20);
+  const checkpoints = await DbClient.getRecentCheckpoints(20);
+  const audits      = await DbClient.getRecentAudits(20);
 
-  const approved    = audits.filter((a) => a.verdict === "APPROVED").length;
-  const rejected    = audits.filter((a) => a.verdict === "REJECTED").length;
-  const poisonBlocks = audits.filter((a) => a.reason?.includes("POISON")).length;
+  const approved    = audits.filter((a: any) => a.verdict === "APPROVED").length;
+  const rejected    = audits.filter((a: any) => a.verdict === "REJECTED").length;
+  const poisonBlocks = audits.filter((a: any) => a.reason?.includes("POISON")).length;
 
   // Rough PnL from checkpoints (buy cost - sell proceeds)
   let pnl = 0;
@@ -128,10 +118,10 @@ async function render() {
     console.log(`  ${colorize("No trades yet", "white")}`);
   } else {
     for (const cp of recent) {
-      const audit = audits.find((a) => a.intentHash === cp.intentHash);
+      const audit = audits.find((a: any) => a.intent_hash === cp.intent_hash);
       const verdict = audit ? (audit.verdict === "APPROVED" ? colorize("✅ APPROVED", "green") : colorize("🛑 BLOCKED", "red")) : colorize("⏸ HOLD", "white");
       const time = new Date(cp.timestamp * 1000).toISOString().slice(11, 19);
-      console.log(`  [${time}] ${cp.action.padEnd(4)} ${cp.pair} @ $${cp.priceUsd.toLocaleString().padEnd(12)} $${cp.amountUsd.toFixed(0).padStart(6)} | ${verdict}`);
+      console.log(`  [${time}] ${cp.action.padEnd(4)} ${cp.pair} @ $${cp.price_usd.toLocaleString().padEnd(12)} $${cp.amount_usd.toFixed(0).padStart(6)} | ${verdict}`);
     }
   }
 
@@ -141,6 +131,7 @@ async function render() {
 }
 
 async function main() {
+  await DbClient.init();
   await render();
   setInterval(render, REFRESH_MS);
 }

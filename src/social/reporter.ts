@@ -7,6 +7,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { TwitterClient } from "./twitter";
 import { AuditResult, TradeCheckpoint } from "../types/index";
+import { DbClient } from "../db/client";
 
 const CHECKPOINTS_FILE = path.join(process.cwd(), "checkpoints.jsonl");
 const AUDIT_LOG_FILE = path.join(process.cwd(), "audit-log.jsonl");
@@ -37,25 +38,20 @@ export class AuditReporter {
     this.twitter = new TwitterClient();
   }
 
-  /** Append an audit entry to the local log */
+  /** Record an audit entry (handled via DbClient now, keeping legacy for safety) */
   logAudit(entry: AuditLogEntry): void {
-    fs.appendFileSync(AUDIT_LOG_FILE, JSON.stringify(entry) + "\n");
+    // Legacy logging
+    try { fs.appendFileSync(AUDIT_LOG_FILE, JSON.stringify(entry) + "\n"); } catch {}
   }
 
-  /** Read last N checkpoints from checkpoints.jsonl */
-  readRecentCheckpoints(n = 10): TradeCheckpoint[] {
-    if (!fs.existsSync(CHECKPOINTS_FILE)) return [];
-    const lines = fs.readFileSync(CHECKPOINTS_FILE, "utf-8")
-      .split("\n").filter(Boolean).slice(-n);
-    return lines.map((l) => JSON.parse(l));
+  /** Read last N checkpoints from DB */
+  async readRecentCheckpoints(n = 10): Promise<any[]> {
+    return DbClient.getRecentCheckpoints(n);
   }
 
-  /** Read last N audit log entries */
-  readRecentAudits(n = 10): AuditLogEntry[] {
-    if (!fs.existsSync(AUDIT_LOG_FILE)) return [];
-    const lines = fs.readFileSync(AUDIT_LOG_FILE, "utf-8")
-      .split("\n").filter(Boolean).slice(-n);
-    return lines.map((l) => JSON.parse(l));
+  /** Read last N audit log entries from DB */
+  async readRecentAudits(n = 10): Promise<any[]> {
+    return DbClient.getRecentAudits(n);
   }
 
   /** Post an immediate audit report for a single trade */
@@ -107,15 +103,15 @@ export class AuditReporter {
     if (now - this.lastReportAt < REPORT_INTERVAL_MS) return;
     this.lastReportAt = now;
 
-    const audits = this.readRecentAudits(20);
+    const audits = await this.readRecentAudits(20);
     if (audits.length === 0) return;
 
-    const approved = audits.filter((a) => a.verdict === "APPROVED").length;
-    const rejected = audits.filter((a) => a.verdict === "REJECTED").length;
-    const buys = audits.filter((a) => a.action === "BUY" && a.verdict === "APPROVED").length;
-    const sells = audits.filter((a) => a.action === "SELL" && a.verdict === "APPROVED").length;
-    const avgRisk = (audits.reduce((s, a) => s + a.riskScore, 0) / audits.length).toFixed(0);
-    const avgConf = (audits.reduce((s, a) => s + a.confidence, 0) / audits.length * 100).toFixed(0);
+    const approved = audits.filter((a: any) => a.verdict === "APPROVED").length;
+    const rejected = audits.filter((a: any) => a.verdict === "REJECTED").length;
+    const buys = audits.filter((a: any) => a.action === "BUY" && a.verdict === "APPROVED").length;
+    const sells = audits.filter((a: any) => a.action === "SELL" && a.verdict === "APPROVED").length;
+    const avgRisk = (audits.reduce((s: number, a: any) => s + (Number(a.risk_score) || 0), 0) / audits.length).toFixed(0);
+    const avgConf = (audits.reduce((s: number, a: any) => s + (Number(a.confidence) || 0.5), 0) / audits.length * 100).toFixed(0);
 
     const text = [
       `📊 SENTINEL-X 4-Hour Audit Report`,
