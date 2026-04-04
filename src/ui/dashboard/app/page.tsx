@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { ConnectKitButton } from 'connectkit';
 import {
   Shield, Activity, ArrowRight, Zap, Lock, BarChart3,
-  Globe, CheckCircle2, ChevronDown, Github, Twitter, Cpu, Eye, TrendingUp,
+  Globe, CheckCircle2, ChevronDown, Github, Cpu, Eye, TrendingUp,
   ShieldCheck, AlertTriangle, DollarSign
 } from 'lucide-react';
 
@@ -381,8 +381,8 @@ function Footer() {
         <div className="flex items-center gap-6 text-[11px] font-bold text-slate-600 uppercase tracking-widest">
           <a href="#" className="hover:text-emerald-400 transition-colors">Protocol Docs</a>
           <a href="#" className="hover:text-emerald-400 transition-colors">Smart Contracts</a>
-          <a href="https://twitter.com" className="hover:text-emerald-400 transition-colors flex items-center gap-1">
-            <Twitter className="w-3 h-3" /> @SentinelX
+          <a href="https://twitter.com" className="hover:text-emerald-400 transition-colors">
+            @SentinelX
           </a>
           <a href="https://github.com" className="hover:text-emerald-400 transition-colors flex items-center gap-1">
             <Github className="w-3 h-3" /> GitHub

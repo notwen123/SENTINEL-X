@@ -1,8 +1,8 @@
 'use client';
 
-import { StatsGrid } from '../../../components/StatsGrid';
-import { PerformanceChart } from '../../../components/PerformanceChart';
-import { AuditFeed } from '../../../components/AuditFeed';
+import { StatsGrid } from '../../components/StatsGrid';
+import { PerformanceChart } from '../../components/PerformanceChart';
+import { AuditFeed } from '../../components/AuditFeed';
 import { motion } from 'framer-motion';
 import { ShieldAlert, History, LayoutDashboard } from 'lucide-react';
 
