@@ -57,15 +57,17 @@ export class KrakenClient {
    * Execute a Kraken CLI command and return parsed JSON output.
    *
    * The CLI is invoked as:
-   *   kraken [--sandbox] [--api-key KEY --api-secret SECRET] <subcommand> [args...]
+   *   kraken [--api-key KEY --api-secret SECRET] <subcommand> [args...]
    *
-   * All output is JSON by default when --json flag is passed.
+   * All output is JSON by default when -o json flag is passed.
    */
   private async run(subcommand: string[], isPrivate = false): Promise<unknown> {
     const args: string[] = [];
 
+    // Authenticated commands (non-sandbox)
     if (isPrivate && !this.sandbox) {
-      args.push("--api-key", this.apiKey, "--api-secret", this.apiSecret);
+      if (this.apiKey) args.push("--api-key", this.apiKey);
+      if (this.apiSecret) args.push("--api-secret", this.apiSecret);
     }
 
     args.push(...subcommand);
@@ -73,9 +75,10 @@ export class KrakenClient {
 
     try {
       const { stdout } = await execFileAsync(KRAKEN_BIN, args, { timeout: 15000 });
-      return JSON.parse(stdout.trim());
+      // The CLI may output table text before JSON in some modes, so we find the first '{'
+      const jsonStr = stdout.slice(stdout.indexOf("{"));
+      return JSON.parse(jsonStr.trim());
     } catch (err: unknown) {
-      // If CLI binary not found, surface a helpful error
       if ((err as NodeJS.ErrnoException).code === "ENOENT") {
         throw new Error(
           `[kraken] Kraken CLI binary not found at "${KRAKEN_BIN}".\n` +
@@ -92,87 +95,92 @@ export class KrakenClient {
 
   /**
    * Fetch live ticker data for a trading pair.
-   *
-   * CLI equivalent:
-   *   kraken --json ticker --pair XBTUSD
    */
   async getTicker(pair: string): Promise<MarketData> {
-    const result = await this.run(["ticker", pair]) as KrakenTickerResponse;
+    const result = await this.run(["ticker", pair]) as any;
 
-    // CLI returns data directly (no result wrapper): { "XXBTZUSD": { a, b, c, ... } }
-    type TickerEntry = { a?: string[]; b?: string[]; c?: string[]; v?: string[]; p?: string[]; h?: string[]; l?: string[]; last?: string; price?: string; bid?: string; ask?: string; volume?: string; vwap?: string; high?: string; low?: string; };
-    const data = (result.result ?? result) as Record<string, TickerEntry>;
-    const t = data[pair] ?? data[Object.keys(data)[0]];
+    // CLI v0.3.0 returns: { "ticker": { "XBTUSD": { last: "...", bid: "...", ask: "..." } } }
+    const t = result.ticker?.[pair] || result[pair] || result;
     if (!t) throw new Error(`[kraken] No ticker data for pair: ${pair}`);
 
     return {
       pair,
-      price: parseFloat(t.c?.[0] ?? t.last ?? t.price ?? "0"),
-      bid:   parseFloat(t.b?.[0] ?? t.bid ?? "0"),
-      ask:   parseFloat(t.a?.[0] ?? t.ask ?? "0"),
-      volume: parseFloat(t.v?.[1] ?? t.volume ?? "0"),
-      vwap:   parseFloat(t.p?.[1] ?? t.vwap ?? "0"),
-      high:   parseFloat(t.h?.[1] ?? t.high ?? "0"),
-      low:    parseFloat(t.l?.[1] ?? t.low ?? "0"),
+      price: parseFloat(t.last || t.c?.[0] || "0"),
+      bid:   parseFloat(t.bid || t.b?.[0] || "0"),
+      ask:   parseFloat(t.ask || t.a?.[0] || "0"),
+      volume: parseFloat(t.volume || t.v?.[1] || "0"),
+      vwap:   parseFloat(t.vwap || t.p?.[1] || "0"),
+      high:   parseFloat(t.high || t.h?.[1] || "0"),
+      low:    parseFloat(t.low || t.l?.[1] || "0"),
       timestamp: Date.now(),
     };
   }
 
   // ─────────────────────────────────────────────────────────────────────────
-  // Trading (private — requires API key)
+  // Trading (private — requires API key or sandbox init)
   // ─────────────────────────────────────────────────────────────────────────
 
   /**
    * Place a market or limit order.
    *
-   * CLI equivalent:
-   *   kraken --json order add --pair XBTUSD --type buy --ordertype market --volume 0.001
-   *
-   * In sandbox mode the CLI uses paper trading — no real funds are affected.
+   * In sandbox mode the CLI uses "paper" trading.
    */
   async placeOrder(order: KrakenOrder): Promise<KrakenOrderResult> {
     let args: string[];
     if (this.sandbox) {
-      // Paper trading: kraken paper buy <PAIR> <VOL> [--type limit --price P]
-      args = ["paper", order.type, order.pair, order.volume];
-      if (order.ordertype === "limit" && order.price) args.push("--type", "limit", "--price", order.price);
+      // Paper trading v0.3.0: kraken paper buy <PAIR> <VOL> [--price P]
+      args = ["paper", order.type === "buy" ? "buy" : "sell", order.pair, order.volume.toString()];
+      if (order.ordertype === "limit" && order.price) args.push("--price", order.price.toString());
     } else {
-      args = ["order", "buy" === order.type ? "buy" : "sell", order.pair, order.volume, "--type", order.ordertype];
-      if (order.price) args.push("--price", order.price);
+      // Live trading v0.3.0: kraken order add --pair XBTUSD --type buy --ordertype market --volume 0.001
+      args = ["order", "add", "--pair", order.pair, "--type", order.type, "--ordertype", order.ordertype, "--volume", order.volume.toString()];
+      if (order.price) args.push("--price", order.price.toString());
     }
 
-    const result = await this.run(args, !this.sandbox) as KrakenOrderResponse;
+    const result = await this.run(args, !this.sandbox) as any;
 
     if (result.error?.length) {
       throw new Error(`[kraken] Order error: ${result.error.join(", ")}`);
     }
 
-    return {
-      txid: result.result?.txid ?? [`${this.sandbox ? "SANDBOX" : "ORDER"}-${Date.now()}`],
-      descr: result.result?.descr ?? { order: `${order.type} ${order.volume} ${order.pair}` },
-    };
+    // Paper mode returns: { "action": "buy XBTUSD", "txid": "...", ... }
+    // Live mode returns: { "result": { "txid": ["..."], ... } }
+    const txid = result.result?.txid || (result.txid ? [result.txid] : [`ORD-${Date.now()}`]);
+    const descr = result.result?.descr || { order: `${order.type} ${order.volume} ${order.pair}` };
+
+    return { txid, descr };
   }
 
   /**
    * Get open orders.
-   *
-   * CLI equivalent:
-   *   kraken --json order list
    */
   async getOpenOrders(): Promise<Record<string, unknown>> {
-    const result = await this.run(["order", "list"], true) as { result?: Record<string, unknown> };
-    return result.result ?? {};
+    const cmd = this.sandbox ? ["paper", "orders"] : ["open-orders"];
+    const result = await this.run(cmd, true) as any;
+    return result.result || result.orders || result;
   }
 
   /**
    * Get account balance.
-   *
-   * CLI equivalent:
-   *   kraken --json balance
    */
   async getBalance(): Promise<Record<string, string>> {
-    const result = await this.run(["balance"], true) as { result?: Record<string, string> };
-    return result.result ?? {};
+    const cmd = this.sandbox ? ["paper", "balance"] : ["balance"];
+    const result = await this.run(cmd, true) as any;
+    
+    // Paper mode v0.3.0: { "balances": { "USD": { "total": 10000.0 } } }
+    // Live mode v0.3.0: { "result": { "ZUSD": "100.00", "XXBT": "0.01" } }
+    const balances: Record<string, string> = {};
+    const raw = result.result || result.balances || result;
+
+    for (const [asset, data] of Object.entries(raw)) {
+      if (typeof data === "object" && data !== null) {
+        balances[asset] = (data as any).total?.toString() || "0";
+      } else {
+        balances[asset] = data?.toString() || "0";
+      }
+    }
+
+    return balances;
   }
 }
 
