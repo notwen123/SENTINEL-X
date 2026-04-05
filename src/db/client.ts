@@ -1,15 +1,28 @@
+require("dotenv").config();
 import { Pool } from "pg";
 import * as fs from "fs";
 import * as path from "path";
 import { AuditResult, TradeCheckpoint, TradeDecision, MarketData } from "../types/index";
 
-const pool = new Pool({
-  host: process.env.DB_HOST || "localhost",
-  port: parseInt(process.env.DB_PORT || "5432"),
-  user: process.env.DB_USER || "sentinel_admin",
-  password: process.env.DB_PASSWORD || "sentinel_pass",
-  database: process.env.DB_NAME || "sentinel_x",
-});
+const isProduction = process.env.NODE_ENV === "production" || !!process.env.DB_URL;
+
+const pool = new Pool(
+  process.env.DB_URL
+    ? {
+        connectionString: process.env.DB_URL,
+        ssl: {
+          rejectUnauthorized: false, // Required for many managed DBs like Supabase
+        },
+      }
+    : {
+        host: process.env.DB_HOST || "localhost",
+        port: parseInt(process.env.DB_PORT || "5432"),
+        user: process.env.DB_USER || "sentinel_admin",
+        password: process.env.DB_PASSWORD || "sentinel_pass",
+        database: process.env.DB_NAME || "sentinel_x",
+        ssl: isProduction ? { rejectUnauthorized: false } : false,
+      }
+);
 
 export class DbClient {
   /** Initialize DB with schema.sql */

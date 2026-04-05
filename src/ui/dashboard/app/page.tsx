@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { ConnectKitButton } from 'connectkit';
 import {
   Shield, Activity, ArrowRight, Zap, Lock, BarChart3,
-  Globe, CheckCircle2, ChevronDown, Github, Cpu, Eye, TrendingUp,
+  Link2, CheckCircle2, ChevronDown, GitBranch, Cpu, Eye, TrendingUp,
   ShieldCheck, AlertTriangle, DollarSign
 } from 'lucide-react';
 
@@ -33,7 +33,7 @@ function LandingNav() {
         <div className="flex items-center gap-3">
           <a href="https://github.com" target="_blank" rel="noreferrer"
             className="p-2 rounded-lg text-slate-500 hover:text-white hover:bg-white/5 transition-all">
-            <Github className="w-4 h-4" />
+            <GitBranch className="w-4 h-4" />
           </a>
           <Link href="/app"
             className="px-4 py-2 rounded-xl bg-emerald-500 text-black text-sm font-bold hover:bg-emerald-400 transition-all shadow-[0_0_20px_rgba(16,185,129,0.25)]">
@@ -216,7 +216,7 @@ function Security() {
     { icon: Lock, title: 'EIP-712 Typed Signing', desc: 'Every trade intent is structured, hashed, and signed to prevent replay attacks.' },
     { icon: ShieldCheck, title: 'On-Chain Audit Registry', desc: 'OMEGA stores cryptographic audit artifacts in the ValidationRegistry smart contract.' },
     { icon: AlertTriangle, title: 'Emergency Kill-Switch', desc: 'OMEGA can halt all execution instantly. The admin can pause the entire protocol in one transaction.' },
-    { icon: Globe, title: 'Sepolia Testnet Live', desc: 'Full production parity environment. Moving to mainnet after final security audit.' },
+    { icon: Link2, title: 'Sepolia Testnet Live', desc: 'Full production parity environment. Moving to mainnet after final security audit.' },
     { icon: Zap, title: 'BullMQ Task Orchestration', desc: 'Reliable, distributed trade queue with automatic retries and dead-letter handling.' },
     { icon: BarChart3, title: 'PostgreSQL State Layer', desc: 'ACID-compliant audit logs replace fragile file-based state. Full history, zero loss.' },
   ];
@@ -385,7 +385,7 @@ function Footer() {
             @SentinelX
           </a>
           <a href="https://github.com" className="hover:text-emerald-400 transition-colors flex items-center gap-1">
-            <Github className="w-3 h-3" /> GitHub
+            <GitBranch className="w-3 h-3" /> GitHub
           </a>
         </div>
       </div>

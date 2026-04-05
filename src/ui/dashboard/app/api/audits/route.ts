@@ -1,13 +1,25 @@
 import { NextResponse } from 'next/server';
 import { Pool } from 'pg';
 
-const pool = new Pool({
-  host: process.env.DB_HOST || 'localhost',
-  port: parseInt(process.env.DB_PORT || '5432'),
-  user: process.env.DB_USER || 'sentinel_admin',
-  password: process.env.DB_PASSWORD || 'sentinel_pass',
-  database: process.env.DB_NAME || 'sentinel_x',
-});
+const isProduction = process.env.NODE_ENV === 'production' || !!process.env.DB_URL;
+
+const pool = new Pool(
+  process.env.DB_URL
+    ? {
+        connectionString: process.env.DB_URL,
+        ssl: {
+          rejectUnauthorized: false,
+        },
+      }
+    : {
+        host: process.env.DB_HOST || 'localhost',
+        port: parseInt(process.env.DB_PORT || '5432'),
+        user: process.env.DB_USER || 'sentinel_admin',
+        password: process.env.DB_PASSWORD || 'sentinel_pass',
+        database: process.env.DB_NAME || 'sentinel_x',
+        ssl: isProduction ? { rejectUnauthorized: false } : false,
+      }
+);
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -22,7 +34,7 @@ export async function GET(request: Request) {
         ar.risk_level,
         ar.risk_score,
         ar.reason,
-        ar.intent_hash,
+        ar.omega_agent_id,
         ti.action,
         ti.pair
       FROM audit_results ar
@@ -39,9 +51,9 @@ export async function GET(request: Request) {
       riskLevel: r.risk_level,
       riskScore: r.risk_score,
       reason: r.reason,
-      txHash: r.intent_hash,
-      action: r.action || 'TRADE',
-      pair: r.pair || 'XBTUSD',
+      omegaAgentId: r.omega_agent_id,
+      action: r.action || 'HOLD',
+      pair: r.pair || 'BTC/USD',
     })));
   } catch {
     // Fallback mock data
