@@ -102,7 +102,7 @@ export async function runAgent(strategy: TradingStrategy) {
   console.log(`[alpha] agentWallet: ${reg.agentWallet}`);
 
   // ── Register OMEGA ─────────────────────────────────────────────────────────
-  const omega = new OmegaAgent(omegaWallet, validationAddress, registryAddress, SEPOLIA_CHAIN_ID);
+  const omega = new OmegaAgent(omegaWallet, validationAddress, reputationAddress, registryAddress, SEPOLIA_CHAIN_ID);
   const omegaAgentId = await omega.register(operatorSigner);
 
   // ── Init clients ───────────────────────────────────────────────────────────

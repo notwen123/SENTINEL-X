@@ -20,6 +20,7 @@
 import { ethers } from "ethers";
 import { getAgentId } from "./identity";
 import { ValidationRegistryClient } from "../onchain/validationRegistry";
+import { ReputationRegistryClient, FeedbackType } from "../onchain/reputationRegistry";
 import {
   AuditArtifact, AuditResult, MarketData, SignedTradeIntent, TradeDecision,
 } from "../types/index";
@@ -60,6 +61,7 @@ export class OmegaAgent {
   private omegaWallet: ethers.Wallet;
   private omegaAgentId: bigint | null = null;
   private validationClient: ValidationRegistryClient;
+  private reputationClient: ReputationRegistryClient;
   private registryAddress: string;
   private chainId: number;
 
@@ -70,11 +72,13 @@ export class OmegaAgent {
   constructor(
     omegaWallet: ethers.Wallet,
     validationRegistryAddress: string,
+    reputationRegistryAddress: string,
     registryAddress: string,
     chainId: number,
   ) {
     this.omegaWallet = omegaWallet;
     this.validationClient = new ValidationRegistryClient(validationRegistryAddress, omegaWallet);
+    this.reputationClient = new ReputationRegistryClient(reputationRegistryAddress, omegaWallet);
     this.registryAddress = registryAddress;
     this.chainId = chainId;
   }
@@ -192,8 +196,21 @@ export class OmegaAgent {
         `OMEGA_AUDIT:${check.verdict}:alpha=${alphaAgentId}:${check.reason.slice(0, 80)}`
       );
       console.log(`[omega] Audit artifact posted on-chain: ${auditHash.slice(0, 20)}...`);
+
+      // ── Reputation Mining (RaaS) ──────────────────────────────────────────
+      if (check.verdict === "APPROVED") {
+        const reputationScore = Math.max(1, 100 - check.riskScore); // Inverse risk
+        await this.reputationClient.submitFeedback(
+          alphaAgentId,
+          reputationScore,
+          auditHash,
+          `Audit Approved: ${check.reason.slice(0, 50)}`,
+          FeedbackType.RISK_MANAGEMENT
+        );
+        console.log(`[omega] Reputation score ${reputationScore}/100 mined for ALPHA`);
+      }
     } catch (e) {
-      console.warn(`[omega] ValidationRegistry post failed (non-fatal):`, (e as Error).message);
+      console.warn(`[omega] On-chain reporting failed (non-fatal):`, (e as Error).message);
     }
 
     // Track losses for daily kill-switch
