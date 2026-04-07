@@ -30,12 +30,20 @@ const CustomTooltip = ({ active, payload, label }: any) => {
 
 export function PerformanceChart() {
   const [data, setData] = useState<DataPoint[]>([]);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     fetch('/api/performance')
-      .then(r => r.json())
-      .then(setData)
-      .catch(console.error);
+      .then(async (r) => {
+        const payload = await r.json();
+        if (!r.ok) {
+          throw new Error(payload?.detail || payload?.error || 'Failed to load performance data');
+        }
+        setData(payload);
+      })
+      .catch((err) => {
+        setError(err instanceof Error ? err.message : 'Failed to load performance data');
+      });
   }, []);
 
   return (
@@ -52,7 +60,11 @@ export function PerformanceChart() {
       </div>
 
       <div className="h-[300px] w-full">
-        {data.length === 0 ? (
+        {error ? (
+          <div className="flex h-full items-center justify-center rounded-xl border border-rose-500/20 bg-rose-500/5 text-sm text-rose-300">
+            Live performance unavailable: {error}
+          </div>
+        ) : data.length === 0 ? (
           <div className="h-full rounded-xl bg-slate-800/50 animate-pulse" />
         ) : (
           <ResponsiveContainer width="100%" height="100%">

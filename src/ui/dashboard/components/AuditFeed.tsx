@@ -19,14 +19,18 @@ type AuditEntry = {
 export function AuditFeed() {
   const [audits, setAudits] = useState<AuditEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const fetchAudits = useCallback(async () => {
     try {
       const res = await fetch('/api/audits?limit=10');
       const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.detail || data?.error || 'Failed to load audits');
+      }
       setAudits(data);
     } catch (e) {
-      console.error(e);
+      setError(e instanceof Error ? e.message : 'Failed to load audits');
     } finally {
       setLoading(false);
     }
@@ -73,6 +77,10 @@ export function AuditFeed() {
           {[1, 2, 3].map(i => (
             <div key={i} className="h-32 rounded-2xl bg-slate-800/30 animate-pulse border border-slate-800/50" />
           ))}
+        </div>
+      ) : error ? (
+        <div className="rounded-2xl border border-rose-500/20 bg-rose-500/5 p-4 text-sm text-rose-300">
+          Live audit feed unavailable: {error}
         </div>
       ) : (
         <div className="space-y-4 max-h-[600px] overflow-y-auto pr-2 custom-scrollbar">

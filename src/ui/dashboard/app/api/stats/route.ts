@@ -37,13 +37,13 @@ export async function GET() {
     ];
 
     return NextResponse.json(stats);
-  } catch {
-    // Return mock data if DB is unavailable
-    return NextResponse.json([
-      { name: 'Total AUM', value: '$1,248,500.00', change: '+12.5%', changeType: 'positive' },
-      { name: 'Realized PnL', value: '+$45,230.12', change: '+4.2%', changeType: 'positive' },
-      { name: 'Audit Approval Rate', value: '98.2%', change: '+0.2%', changeType: 'positive' },
-      { name: 'Agent Alpha Score', value: '84/100', change: '+2', changeType: 'positive' },
-    ]);
+  } catch (error) {
+    return NextResponse.json(
+      {
+        error: 'Unable to load live dashboard stats',
+        detail: error instanceof Error ? error.message : 'Unknown error',
+      },
+      { status: 503 }
+    );
   }
 }

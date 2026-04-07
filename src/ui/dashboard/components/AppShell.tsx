@@ -8,6 +8,7 @@ import {
   Activity, Vault, Bot, ChevronLeft, TrendingUp, Menu, X
 } from 'lucide-react';
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 const NAV = [
@@ -18,7 +19,7 @@ const NAV = [
   { href: '/app/agents', label: 'Agents', icon: Bot },
 ];
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
 

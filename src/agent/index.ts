@@ -165,6 +165,46 @@ export async function runAgent(strategy: TradingStrategy) {
         decision = OmegaAgent.createPoisonTestDecision();
       }
 
+      // Enforce vault-backed capital before any execution path can proceed.
+      if (decision.action !== "HOLD" && decision.amount > 0) {
+        let ethUsdPrice: number | null = null;
+        try {
+          ethUsdPrice = TRADING_PAIR === "ETHUSD" ? market.price : (await kraken.getTicker("ETHUSD")).price;
+        } catch (err) {
+          console.warn(`[vault] Could not fetch ETH/USD price for capital check: ${(err as Error).message}`);
+        }
+
+        if (!ethUsdPrice) {
+          decision = {
+            ...decision,
+            action: "HOLD",
+            amount: 0,
+            reasoning: `${decision.reasoning} [BLOCKED: unable to verify vault capital]`,
+          };
+        } else {
+          try {
+            const capitalOk = await vault.hasSufficientCapital(alphaAgentId, decision.amount, ethUsdPrice);
+            if (!capitalOk) {
+              console.warn(`[vault] Insufficient allocated capital for ${decision.pair} $${decision.amount}`);
+              decision = {
+                ...decision,
+                action: "HOLD",
+                amount: 0,
+                reasoning: `${decision.reasoning} [BLOCKED by vault capital check]`,
+              };
+            }
+          } catch (err) {
+            console.warn(`[vault] Capital check failed: ${(err as Error).message}`);
+            decision = {
+              ...decision,
+              action: "HOLD",
+              amount: 0,
+              reasoning: `${decision.reasoning} [BLOCKED: vault check unavailable]`,
+            };
+          }
+        }
+      }
+
       // 3. Human-readable explanation
       const explanation = formatExplanation(decision, market);
       console.log(explanation);

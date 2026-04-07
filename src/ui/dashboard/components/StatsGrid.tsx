@@ -14,19 +14,34 @@ const ICONS: Record<string, any> = {
 type Stat = { name: string; value: string; change: string; changeType: string };
 
 export function StatsGrid() {
-  const [stats, setStats] = useState<Stat[]>([
-    { name: 'Total AUM', value: '...', change: '...', changeType: 'positive' },
-    { name: 'Realized PnL', value: '...', change: '...', changeType: 'positive' },
-    { name: 'Audit Approval Rate', value: '...', change: '...', changeType: 'positive' },
-    { name: 'Agent Alpha Score', value: '...', change: '...', changeType: 'positive' },
-  ]);
+  const [stats, setStats] = useState<Stat[]>([]);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     fetch('/api/stats')
-      .then(r => r.json())
-      .then(setStats)
-      .catch(console.error);
+      .then(async (r) => {
+        const payload = await r.json();
+        if (!r.ok) {
+          throw new Error(payload?.detail || payload?.error || 'Failed to load stats');
+        }
+        setStats(payload);
+      })
+      .catch((err) => {
+        setError(err instanceof Error ? err.message : 'Failed to load stats');
+      });
   }, []);
+
+  if (error) {
+    return (
+      <div className="rounded-2xl border border-rose-500/20 bg-rose-500/5 p-6 text-sm text-rose-300">
+        Live stats unavailable: {error}
+      </div>
+    );
+  }
+
+  if (stats.length === 0) {
+    return <div className="h-28 rounded-2xl bg-slate-800/50 animate-pulse" />;
+  }
 
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">

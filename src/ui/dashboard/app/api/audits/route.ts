@@ -55,42 +55,13 @@ export async function GET(request: Request) {
       action: r.action || 'HOLD',
       pair: r.pair || 'BTC/USD',
     })));
-  } catch {
-    // Fallback mock data
-    return NextResponse.json([
+  } catch (error) {
+    return NextResponse.json(
       {
-        id: 'mock-1',
-        timestamp: new Date().toISOString(),
-        verdict: 'APPROVED',
-        riskLevel: 'LOW',
-        riskScore: 12,
-        action: 'BUY',
-        pair: 'XBTUSD',
-        reason: 'Portfolio exposure within limits. Market sentiment positive. Signature verified on-chain.',
-        txHash: '0x1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d',
+        error: 'Unable to load live audit feed',
+        detail: error instanceof Error ? error.message : 'Unknown error',
       },
-      {
-        id: 'mock-2',
-        timestamp: new Date(Date.now() - 900000).toISOString(),
-        verdict: 'REJECTED',
-        riskLevel: 'HIGH',
-        riskScore: 88,
-        action: 'SELL',
-        pair: 'ETHUSD',
-        reason: 'Daily volume limit exceeded. Potential front-running anomaly detected.',
-        txHash: null,
-      },
-      {
-        id: 'mock-3',
-        timestamp: new Date(Date.now() - 1800000).toISOString(),
-        verdict: 'APPROVED',
-        riskLevel: 'MEDIUM',
-        riskScore: 45,
-        action: 'BUY',
-        pair: 'SOLUSD',
-        reason: 'Prism signals high momentum. Audit artifact signed following daily drift reset.',
-        txHash: '0x9r8t7s6q5p4o3n2m1l0k9j8i7h6g5f4e3d2c1b0a',
-      },
-    ]);
+      { status: 503 }
+    );
   }
 }
