@@ -1,9 +1,8 @@
 /**
  * Trading Strategies
  *
- * PrismStrategy  — production: uses PRISM API institutional signals (primary)
+ * PrismStrategy   — production: uses PRISM API institutional signals (primary)
  * MomentumStrategy — fallback: pure price momentum (no API needed)
- * LLMStrategy    — stub: wire in Claude/Groq here
  */
 
 import { MarketData, TradeDecision, TradingStrategy } from "../types/index";
@@ -134,21 +133,6 @@ export class MomentumStrategy implements TradingStrategy {
       action, asset: data.pair.replace("USD", ""), pair: data.pair,
       amount: action === "HOLD" ? 0 : this.tradeAmountUsd,
       confidence, reasoning,
-    };
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// LLM Strategy stub — wire in Claude/Groq here
-// ─────────────────────────────────────────────────────────────────────────────
-
-export class LLMStrategy implements TradingStrategy {
-  async analyze(data: MarketData): Promise<TradeDecision> {
-    // Wire in your LLM here — see comments in original template
-    return {
-      action: "HOLD", asset: data.pair.replace("USD", ""), pair: data.pair,
-      amount: 0, confidence: 0.5,
-      reasoning: "LLMStrategy stub — wire in your model in src/agent/strategy.ts",
     };
   }
 }

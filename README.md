@@ -1,122 +1,97 @@
-
 # SENTINEL-X
-**The World’s First Verifiable Autonomous Hedge Fund (VAHF) Protocol**
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Hackathon](https://img.shields.io/badge/Hackathon-lablab.ai%20AI%20Trading%20Agents-00A3FF)](https://lablab.ai/ai-hackathons/ai-trading-agents)
-![Built with](https://img.shields.io/badge/Built%20with-Kraken%20CLI%20%2B%20ERC--8004%20%2B%20PRISM-brightgreen)
+AI trading agents with on-chain identity, audit artifacts, and risk controls for the lablab.ai AI Trading Agents hackathon.
 
-**A dual-agent self-auditing system that separates execution from validation** — giving AI agents **real financial power with cryptographic trust**.
+## What it does
 
-**Project registered on early.surge.xyz** — Eligible for the full $55,000 prize pool.
+- Runs an ALPHA executor that generates trade decisions from market data.
+- Runs an OMEGA auditor that validates intents before execution.
+- Uses ERC-8004-style identity, validation, reputation, and vault contracts on Sepolia.
+- Integrates Kraken CLI for exchange connectivity.
+- Uses a live dashboard to show config, audits, vault state, and execution stats.
 
----
+## Verified repo state
 
-## The Problem: The Trust Gap in Agentic Finance
+The following checks pass in this workspace:
 
-AI agents are getting incredibly powerful at analyzing markets and generating alpha.
+- `npm run compile`
+- `npm --prefix src/ui/dashboard run build`
+- `npx hardhat test`
 
-But institutions, hedge funds, and retail capital **still refuse to give them real money**.
+## Main entry points
 
-**Why?**
+- `scripts/register-agent.ts` registers ALPHA and OMEGA identities.
+- `scripts/run-agent.ts` runs the live agent loop.
+- `scripts/demo-killswitch.ts` demonstrates the rejected-intent flow.
+- `scripts/dashboard.ts` prints a terminal summary of agent state.
+- `src/ui/dashboard` contains the web dashboard.
 
-- **No verifiable identity** — Anyone can claim to be an “AI trader”.
-- **No independent validation** — The same agent that proposes a trade also executes it (single point of failure).
-- **No on-chain reputation** — Past performance can be faked or hidden.
-- **No enforceable risk guardrails** — A poisoned prompt or rogue update can wipe out capital in seconds.
-- **Blind trust** — Traditional funds fear “black box” agents that could lose millions without accountability.
+## Core architecture
 
-Result:  
-AI agents manage only ~$100M+ in real capital today, while the potential market is in the **trillions**. The **Trust Gap** is the biggest blocker to the agentic economy.
+- `src/agent/index.ts` orchestrates signal generation, OMEGA review, vault checks, and execution.
+- `src/agent/omega.ts` performs independent audit decisions.
+- `src/onchain/riskRouter.ts` validates and submits trade intents.
+- `src/onchain/vault.ts` reads capital allocation and vault state.
+- `src/ui/dashboard/app/api/*` exposes live data for the UI.
 
----
+## Strategies
 
-## The Solution: SENTINEL-X — Dual-Agent Verifiable Hedge Fund Protocol
+The agent currently supports two real strategies:
 
-**SENTINEL-X** is not just another trading bot.
+- `PrismStrategy` for PRISM API-backed signals.
+- `MomentumStrategy` as the local fallback.
 
-It is a **self-auditing governance system** consisting of two specialized agents that work together:
+There is no LLM strategy stub in the verified submission branch.
 
-- **Agent ALPHA (Executor)**: Generates high-alpha signals using institutional-grade data and executes trades via Kraken CLI.
-- **Agent OMEGA (Auditor)**: Independently validates every trade intent against an on-chain **Risk Manifesto** before execution.
+## Environment
 
-Every decision produces **cryptographic proof** (EIP-712 signed validation artifacts) that is recorded on-chain via **ERC-8004** registries. This creates **immutable reputation** that grows with every verified successful (and safe) action.
+Use `.env.example` as the reference for required variables. The most important ones are:
 
-**Core Flow**:
-1. ALPHA detects signal (via PRISM API) → creates signed TradeIntent.
-2. OMEGA audits intent against on-chain rules (position size, drawdown limits, etc.).
-3. If approved → Risk Router executes via Kraken CLI.
-4. Full audit report is automatically posted on X/Twitter for transparency.
+```bash
+SEPOLIA_RPC_URL=
+HACKATHON_VAULT_ADDRESS=
+AGENT_ID=
+OMEGA_AGENT_ID=
+OMEGA_WALLET_PRIVATE_KEY=
+KRAKEN_API_KEY=
+KRAKEN_API_SECRET=
+KRAKEN_SANDBOX=true
+KRAKEN_CLI_PATH=kraken
+PRISM_API_KEY=
+REDIS_URL=
+DATABASE_URL=
+NEXT_PUBLIC_SEPOLIA_RPC_URL=
+```
 
-**Demo Highlight**: Watch a poisoned prompt attempt to trigger a reckless trade — OMEGA instantly kills it on-chain.
+## Local runbook
 
----
+1. Install dependencies.
+2. Copy `.env.example` to `.env` and fill in the required values.
+3. Register the agents:
+   - `npm run register`
+4. Run the agent:
+   - `npm run run-agent`
+5. Run the kill-switch demo:
+   - `npm run demo`
+6. Start the dashboard:
+   - `npm run dashboard`
 
-## Why SENTINEL-X is Uniquely Positioned to Win
+## Submission checklist
 
-| Aspect                        | Typical Submissions                  | SENTINEL-X                                      |
-|-------------------------------|--------------------------------------|-------------------------------------------------|
-| Architecture                  | Single agent                         | **True dual-agent governance** (ALPHA + OMEGA) |
-| Trust Model                   | Self-reported                        | **Independent on-chain validation**            |
-| Risk Control                  | Code-level (easy to bypass)          | **Hard on-chain Risk Router + kill-switch**    |
-| Reputation                    | Off-chain or none                    | **ERC-8004 Identity + Reputation Registry**    |
-| Transparency                  | Demo only                            | **Automated public audit reports every 4h**    |
-| Demo Power                    | “It made profit”                     | **“Bad trade blocked live on-chain”**          |
+Before submitting to the hackathon, include:
 
-**SENTINEL-X** directly targets:
-- **Best Validation & Trust Model** award
-- **Best Compliance & Risk Guardrails** award
-- Combined Kraken + ERC-8004 track
+- Public GitHub repository URL
+- Live demo URL
+- Cover image
+- Video presentation
+- Slide deck
+- Short project description
+- Long project description
 
-While most teams build “a trader”, we built **the verifiable hedge fund protocol**.
+If you have already registered the project on early.surge.xyz, include that submission reference as part of your final hackathon entry.
 
----
+## Notes
 
-## Market Opportunity
-
-- **AI Agent Economy**: Projected to reach **$30 trillion** by 2030.
-- **Autonomous Financial Agents**: Expected to manage at least **5% of DeFi** by end of 2026 (billions in AUM).
-- **Current Reality**: AI agents already manage over $100M in crypto with strong yields, but growth is blocked by trust issues.
-- **Institutional Demand**: Traditional hedge funds and asset managers desperately need **compliance-grade verification** for AI execution by 2027.
-
-**Business Model (Reputation as a Service — RaaS)**:
-- Institutional licensing of the OMEGA Auditor framework
-- Reputation mining — other agents pay for validation by SENTINEL-X
-- Future VAHF vault with management + performance fees
-- White-label trust layer for any AI trading system
-
-This is not a hackathon demo — it is the foundation of a fundable protocol in the exploding agentic finance space.
-
----
-
-## Tech Stack
-
-- **Execution Layer**: Kraken CLI (Rust binary + built-in MCP server) + read-only API key
-- **Market Intelligence**: Strykr PRISM API (signals, risk, universal asset resolution)
-- **Trust Layer**: ERC-8004 Identity, Reputation & Validation Registries (on Sepolia testnet)
-- **Risk Enforcement**: Hackathon-provided Risk Router + on-chain Risk Manifesto
-- **Agent Framework**: LangGraph / CrewAI (ALPHA + OMEGA dual agents)
-- **Signing**: EIP-712 typed data + EIP-1271 support
-- **Social Layer**: Automated X audit report posting
-- **Testnet**: Ethereum Sepolia (Chain ID: 11155111)
-
-**Testnet Details**:
-- RPC: `https://rpc.sepolia.org` or Infura/Alchemy
-- Faucet: https://sepoliafaucet.com
-- Explorer: https://sepolia.etherscan.io
-
----
-
-## Submitted Workflow
-
-```mermaid
-graph TD
-    A[PRISM API Signals] --> B[ALPHA Agent]
-    B --> C[Generate EIP-712 TradeIntent]
-    C --> D[OMEGA Auditor]
-    D --> E{Validate vs Risk Manifesto?}
-    E -->|Yes| F[Risk Router Approval]
-    E -->|No| G[Kill Trade + Log Artifact]
-    F --> H[Kraken CLI Execution]
-    H --> I[On-chain Reputation Update]
-    I --> J[Automated X Audit Report]
+- The dashboard reads live contract and DB-backed state where available.
+- The demo and tests are designed to show the execution, validation, and rejection paths clearly.
+- This repository keeps the hackathon flow explicit rather than hiding it behind an LLM-only wrapper.
