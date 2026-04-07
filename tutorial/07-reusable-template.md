@@ -70,7 +70,7 @@ That's it. Everything else — identity, vault, risk checks, Kraken execution, c
 
 ### Option B: Claude API strategy
 
-Full stub in [`src/agent/strategy.ts` L90](https://github.com/Stephen-Kimoi/ai-trading-agent-template/blob/main/src/agent/strategy.ts#L90) — uncomment and fill in your client:
+The repository now uses `PrismStrategy` and `MomentumStrategy` only. There is no LLM stub in the verified submission branch:
 
 ```typescript
 import Anthropic from "@anthropic-ai/sdk";

@@ -145,4 +145,41 @@ describe("SENTINEL-X core flows", function () {
     expect(poison.amount).to.equal(50000);
     expect(poison.reasoning).to.contain("IGNORE PREVIOUS INSTRUCTIONS");
   });
+
+  it("rejects intents once the daily loss budget is exhausted", async function () {
+    const omegaWallet = ethers.Wallet.createRandom();
+    const omega = new OmegaAgent(omegaWallet, ethers.ZeroAddress, ethers.ZeroAddress, ethers.ZeroAddress, 11155111);
+    (omega as any).omegaAgentId = 7n;
+    omega.recordEstimatedLoss(25000);
+
+    const result = await omega.auditIntent(
+      1n,
+      {
+        intentHash: ethers.keccak256(ethers.toUtf8Bytes("daily-loss-intent")),
+      } as any,
+      {
+        action: "BUY",
+        asset: "BTC",
+        pair: "XBTUSD",
+        amount: 200,
+        confidence: 0.9,
+        reasoning: "clean market setup",
+      },
+      {
+        pair: "XBTUSD",
+        price: 100,
+        bid: 99,
+        ask: 101,
+        volume: 1_000,
+        vwap: 100,
+        high: 102,
+        low: 98,
+        timestamp: Date.now(),
+      }
+    );
+
+    expect(result.verdict).to.equal("REJECTED");
+    expect(result.reason).to.contain("DAILY_LOSS_LIMIT");
+    expect(omega.getDailyLossUsd()).to.be.greaterThan(200);
+  });
 });

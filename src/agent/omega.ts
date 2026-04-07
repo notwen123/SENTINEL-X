@@ -132,11 +132,7 @@ export class OmegaAgent {
     const intentHash = signed.intentHash;
     const timestamp = Math.floor(Date.now() / 1000);
 
-    // Reset daily loss counter at midnight UTC
-    if (Date.now() - this.dailyLossResetAt > 86400000) {
-      this.dailyLossUsd = 0;
-      this.dailyLossResetAt = Date.now();
-    }
+    this.resetDailyLossIfNeeded();
 
     // ── Run all checks ──────────────────────────────────────────────────────
     const check = this._runChecks(decision, market, prismRiskScore);
@@ -215,7 +211,7 @@ export class OmegaAgent {
 
     // Track losses for daily kill-switch
     if (check.verdict === "APPROVED" && decision.action === "SELL") {
-      this.dailyLossUsd += decision.amount * 0.01; // conservative estimate
+      this.recordEstimatedLoss(decision.amount);
     }
 
     return {
@@ -302,7 +298,7 @@ export class OmegaAgent {
     if (this.dailyLossUsd >= maxDailyLoss) {
       return {
         verdict: "REJECTED",
-        reason: `DAILY_LOSS_LIMIT: $${this.dailyLossUsd.toFixed(2)} >= $${maxDailyLoss.toFixed(2)} (${RISK_MANIFESTO.maxDailyLossPct}% of capital).`,
+        reason: `DAILY_LOSS_LIMIT: estimated loss $${this.dailyLossUsd.toFixed(2)} >= budget $${maxDailyLoss.toFixed(2)} (${RISK_MANIFESTO.maxDailyLossPct}% of capital).`,
         riskLevel: "HIGH",
         riskScore: prismRiskScore,
       };
@@ -321,6 +317,27 @@ export class OmegaAgent {
     if (score < 60) return "MEDIUM";
     if (score < 80) return "HIGH";
     return "EXTREME";
+  }
+
+  private resetDailyLossIfNeeded() {
+    if (Date.now() - this.dailyLossResetAt > 86400000) {
+      this.dailyLossUsd = 0;
+      this.dailyLossResetAt = Date.now();
+    }
+  }
+
+  /**
+   * Record an estimated realized loss for the current UTC day.
+   * This is a conservative proxy until the execution layer emits realized PnL.
+   */
+  recordEstimatedLoss(notionalUsd: number) {
+    this.resetDailyLossIfNeeded();
+    this.dailyLossUsd += notionalUsd * 0.01;
+  }
+
+  getDailyLossUsd(): number {
+    this.resetDailyLossIfNeeded();
+    return this.dailyLossUsd;
   }
 
   getAgentId(): bigint | null {
