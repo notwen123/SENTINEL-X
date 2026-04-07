@@ -150,12 +150,14 @@ export class RiskRouterClient {
       signed.intent.deadline,
     ];
 
-    const result = await this.contract.submitTradeIntent(intentStruct, signed.signature);
-    return {
-      approved: result[0],
-      reason: result[1],
-      intentHash: signed.intentHash,
-    };
+    const [approved, reason] = await this.contract.simulateIntent(intentStruct);
+    if (!approved) {
+      return { approved, reason, intentHash: signed.intentHash };
+    }
+
+    const tx = await this.contract.submitTradeIntent(intentStruct, signed.signature);
+    await tx.wait();
+    return { approved, reason, intentHash: signed.intentHash };
   }
 
   /**

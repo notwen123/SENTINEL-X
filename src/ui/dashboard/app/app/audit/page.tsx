@@ -5,29 +5,45 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useEffect, useState, useCallback } from 'react';
 
 type AuditEntry = {
-  id: string; timestamp: string; verdict: 'APPROVED' | 'REJECTED';
-  riskLevel: 'LOW' | 'MEDIUM' | 'HIGH'; riskScore: number;
-  action: string; pair: string; reason: string; txHash: string | null;
+  id: string;
+  timestamp: string;
+  verdict: 'APPROVED' | 'REJECTED';
+  riskLevel: 'LOW' | 'MEDIUM' | 'HIGH' | 'EXTREME';
+  riskScore: number;
+  action: string;
+  pair: string;
+  reason: string;
+  txHash: string | null;
 };
 
 const RISK_COLOR: Record<string, string> = {
   LOW: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
   MEDIUM: 'bg-yellow-500/10 text-yellow-400 border-yellow-500/20',
   HIGH: 'bg-rose-500/10 text-rose-400 border-rose-500/20',
+  EXTREME: 'bg-red-500 text-white border-red-400',
 };
 
 export default function AuditPage() {
   const [audits, setAudits] = useState<AuditEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<'ALL' | 'APPROVED' | 'REJECTED'>('ALL');
 
   const fetchAudits = useCallback(async () => {
     setLoading(true);
     try {
       const res = await fetch('/api/audits?limit=50');
-      setAudits(await res.json());
-    } catch (e) { console.error(e); }
-    finally { setLoading(false); }
+      const payload = await res.json();
+      if (!res.ok) {
+        throw new Error(payload?.detail || payload?.error || 'Failed to load audits');
+      }
+      setAudits(payload);
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to load audits');
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -39,11 +55,10 @@ export default function AuditPage() {
   const filtered = filter === 'ALL' ? audits : audits.filter(a => a.verdict === filter);
   const approvalRate = audits.length
     ? ((audits.filter(a => a.verdict === 'APPROVED').length / audits.length) * 100).toFixed(1)
-    : '98.2';
+    : '0.0';
 
   return (
     <div className="p-6 lg:p-8 space-y-6">
-      {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 mb-1">
@@ -60,13 +75,18 @@ export default function AuditPage() {
         </button>
       </div>
 
-      {/* Metrics Row */}
+      {error && (
+        <div className="rounded-2xl border border-rose-500/20 bg-rose-500/5 p-4 text-sm text-rose-300">
+          Live audit feed unavailable: {error}
+        </div>
+      )}
+
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
-          { label: 'Total Decisions', value: audits.length || '—', icon: ShieldCheck },
+          { label: 'Total Decisions', value: audits.length, icon: ShieldCheck },
           { label: 'Approval Rate', value: `${approvalRate}%`, icon: TrendingUp, green: true },
-          { label: 'Approved', value: audits.filter(a => a.verdict === 'APPROVED').length || '—', icon: CheckCircle2, green: true },
-          { label: 'Rejected', value: audits.filter(a => a.verdict === 'REJECTED').length || '—', icon: TrendingDown, red: true },
+          { label: 'Approved', value: audits.filter(a => a.verdict === 'APPROVED').length, icon: CheckCircle2, green: true },
+          { label: 'Rejected', value: audits.filter(a => a.verdict === 'REJECTED').length, icon: TrendingDown, red: true },
         ].map((m, i) => (
           <motion.div key={m.label} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.08 }}
             className="p-5 rounded-2xl bg-slate-900/50 border border-slate-800">
@@ -79,7 +99,6 @@ export default function AuditPage() {
         ))}
       </div>
 
-      {/* Filter */}
       <div className="flex items-center gap-2">
         {(['ALL', 'APPROVED', 'REJECTED'] as const).map(f => (
           <button key={f} onClick={() => setFilter(f)}
@@ -97,11 +116,14 @@ export default function AuditPage() {
         </div>
       </div>
 
-      {/* Audit Log */}
       <div className="space-y-3">
         {loading && audits.length === 0
           ? Array.from({ length: 5 }).map((_, i) => <div key={i} className="h-28 rounded-2xl bg-slate-900/50 animate-pulse" />)
-          : (
+          : filtered.length === 0 ? (
+            <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4 text-sm text-slate-500">
+              No audit events available in the current data set.
+            </div>
+          ) : (
             <AnimatePresence>
               {filtered.map((audit, i) => (
                 <motion.div key={audit.id}
