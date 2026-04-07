@@ -11,29 +11,58 @@ const pool = new Pool({
 
 export async function GET() {
   try {
-    // Audit approval rate from DB
-    const { rows: auditRows } = await pool.query(
-      `SELECT verdict, COUNT(*) as count FROM audit_results GROUP BY verdict`
-    );
-    const total = auditRows.reduce((s: number, r: any) => s + parseInt(r.count), 0);
-    const approved = auditRows.find((r: any) => r.verdict === 'APPROVED');
-    const approvalRate = total > 0 ? ((parseInt(approved?.count || '0') / total) * 100).toFixed(1) : '98.2';
+    const [{ rows: auditRows }, { rows: executionRows }, { rows: agentRows }] = await Promise.all([
+      pool.query(`SELECT verdict, COUNT(*)::int as count FROM audit_results GROUP BY verdict`),
+      pool.query(`
+        SELECT
+          COALESCE(COUNT(*), 0)::int as trade_count,
+          COALESCE(SUM(cost_usd), 0)::numeric as notional,
+          COALESCE(SUM(CASE WHEN action ILIKE 'SELL' THEN cost_usd ELSE -cost_usd END), 0)::numeric as net_pnl
+        FROM executed_trades
+      `),
+      pool.query(`SELECT COUNT(*)::int as active_agents FROM agents WHERE is_active = TRUE`),
+    ]);
 
-    // Total executed trades
-    const { rows: execRows } = await pool.query(
-      `SELECT COALESCE(SUM(cost_usd),0) as total_volume, COALESCE(SUM(fee_usd),0) as total_fees FROM executed_trades`
-    );
+    const totalAudits = auditRows.reduce((sum: number, row: any) => sum + Number(row.count), 0);
+    const approvedAudits = auditRows.find((row: any) => row.verdict === 'APPROVED');
+    const approvalRate = totalAudits > 0
+      ? ((Number(approvedAudits?.count || 0) / totalAudits) * 100).toFixed(1)
+      : '0.0';
+
+    const executionStats = executionRows[0] || {};
+    const tradeCount = Number(executionStats.trade_count || 0);
+    const notional = Number(executionStats.notional || 0);
+    const netPnl = Number(executionStats.net_pnl || 0);
+    const activeAgents = Number(agentRows[0]?.active_agents || 0);
+
+    const formatUsd = (value: number) =>
+      new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(value);
 
     const stats = [
-      { name: 'Total AUM', value: '$1,248,500.00', change: '+12.5%', changeType: 'positive' },
       {
-        name: 'Realized PnL',
-        value: `+$${parseFloat(execRows[0]?.total_volume || '45230.12').toLocaleString()}`,
-        change: '+4.2%',
+        name: 'Executed Notional',
+        value: formatUsd(notional),
+        change: `${tradeCount} trades`,
         changeType: 'positive',
       },
-      { name: 'Audit Approval Rate', value: `${approvalRate}%`, change: '+0.2%', changeType: 'positive' },
-      { name: 'Agent Alpha Score', value: `${total > 10 ? '87' : '84'}/100`, change: '+2', changeType: 'positive' },
+      {
+        name: 'Net PnL',
+        value: `${netPnl >= 0 ? '+' : '-'}${formatUsd(Math.abs(netPnl))}`,
+        change: netPnl >= 0 ? 'positive' : 'negative',
+        changeType: netPnl >= 0 ? 'positive' : 'negative',
+      },
+      {
+        name: 'Audit Approval Rate',
+        value: `${approvalRate}%`,
+        change: `${totalAudits} audits`,
+        changeType: totalAudits > 0 && Number(approvalRate) >= 50 ? 'positive' : 'negative',
+      },
+      {
+        name: 'Active Agents',
+        value: activeAgents.toString(),
+        change: 'on-chain',
+        changeType: 'positive',
+      },
     ];
 
     return NextResponse.json(stats);

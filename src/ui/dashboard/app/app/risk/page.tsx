@@ -2,7 +2,7 @@
 
 import { Settings, Shield, AlertTriangle, Zap, Lock, Info } from 'lucide-react';
 import { motion } from 'framer-motion';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 const RISK_PARAMS = [
   {
@@ -27,10 +27,29 @@ const RISK_PARAMS = [
   },
 ];
 
+type Config = {
+  chainId: number;
+  riskRouterAddress: string;
+  hackathonVaultAddress: string;
+  agentRegistryAddress: string;
+  validationRegistryAddress: string;
+  reputationRegistryAddress: string;
+  alphaAgentId: string;
+  omegaAgentId: string;
+};
+
 export default function RiskPage() {
   const [params, setParams] = useState(RISK_PARAMS.map(p => ({ ...p })));
   const [paused, setPaused] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [config, setConfig] = useState<Config | null>(null);
+
+  useEffect(() => {
+    fetch('/api/config')
+      .then(res => res.json())
+      .then(setConfig)
+      .catch(() => setConfig(null));
+  }, []);
 
   const update = (id: string, value: number) => {
     setParams(prev => prev.map(p => p.id === id ? { ...p, value } : p));
@@ -125,10 +144,10 @@ export default function RiskPage() {
         </div>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           {[
-            { label: 'RiskRouter Address', value: '0x1234...abcd' },
-            { label: 'Vault Address', value: '0xdead...beef' },
-            { label: 'Chain', value: 'Sepolia (11155111)' },
-            { label: 'OMEGA Public Key', value: '0xalph...a000' },
+            { label: 'RiskRouter Address', value: config?.riskRouterAddress || 'unconfigured' },
+            { label: 'Vault Address', value: config?.hackathonVaultAddress || 'unconfigured' },
+            { label: 'Chain', value: config ? `Sepolia (${config.chainId})` : 'unconfigured' },
+            { label: 'OMEGA Agent ID', value: config?.omegaAgentId || 'unregistered' },
           ].map(c => (
             <div key={c.label} className="p-3 rounded-xl bg-slate-950 border border-slate-800">
               <p className="text-[9px] text-slate-600 font-bold uppercase tracking-widest">{c.label}</p>

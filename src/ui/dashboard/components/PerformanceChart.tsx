@@ -46,6 +46,10 @@ export function PerformanceChart() {
       });
   }, []);
 
+  const latest = data.length > 0 ? data[data.length - 1] : null;
+  const first = data.length > 0 ? data[0] : null;
+  const trend = latest && first ? latest.pnl - first.pnl : 0;
+
   return (
     <div className="bg-slate-900/50 backdrop-blur-sm border border-slate-800 rounded-2xl p-6">
       <div className="flex items-center justify-between mb-8">
@@ -55,7 +59,7 @@ export function PerformanceChart() {
         </div>
         <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-950 border border-slate-800 text-[10px] font-bold text-slate-400">
           <TrendingUp className="w-3 h-3 text-emerald-400" />
-          +24.8% (MTD)
+          {data.length > 0 ? `${data.length} samples` : 'Live feed'}
         </div>
       </div>
 
@@ -97,16 +101,22 @@ export function PerformanceChart() {
       <div className="mt-6 flex items-center justify-between pt-6 border-t border-slate-800">
         <div className="flex gap-8">
           <div>
-            <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest leading-none">Sharpe Ratio</p>
-            <p className="text-xl font-bold text-white mt-1">2.48</p>
+            <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest leading-none">Samples</p>
+            <p className="text-xl font-bold text-white mt-1">{data.length}</p>
           </div>
           <div>
-            <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest leading-none">Max Drawdown</p>
-            <p className="text-xl font-bold text-white mt-1">4.2%</p>
+            <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest leading-none">Trend</p>
+            <p className={`text-xl font-bold mt-1 ${trend >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+              {trend >= 0 ? '+' : ''}{trend.toFixed(2)}
+            </p>
           </div>
           <div>
             <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest leading-none">Network</p>
             <p className="text-sm font-bold text-emerald-400 mt-1">Sepolia Testnet</p>
+          </div>
+          <div>
+            <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest leading-none">Latest Point</p>
+            <p className="text-sm font-bold text-white mt-1">{latest ? latest.pnl.toFixed(2) : 'n/a'}</p>
           </div>
         </div>
         <div className="p-2 rounded-lg bg-emerald-500/10 border border-emerald-500/20 cursor-help hover:bg-emerald-500/20 transition-all">

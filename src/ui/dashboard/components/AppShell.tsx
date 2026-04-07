@@ -7,7 +7,7 @@ import {
   Shield, LayoutDashboard, ShieldCheck, Settings,
   Activity, Vault, Bot, ChevronLeft, TrendingUp, Menu, X
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -19,9 +19,24 @@ const NAV = [
   { href: '/app/agents', label: 'Agents', icon: Bot },
 ];
 
+type Stat = { name: string; value: string; change: string; changeType: string };
+
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [stats, setStats] = useState<Stat[]>([]);
+
+  useEffect(() => {
+    fetch('/api/stats')
+      .then(async (res) => {
+        const payload = await res.json();
+        if (!res.ok) {
+          throw new Error(payload?.detail || payload?.error || 'Failed to load stats');
+        }
+        setStats(payload);
+      })
+      .catch(() => setStats([]));
+  }, []);
 
   return (
     <div className="flex h-screen bg-slate-950 overflow-hidden">
@@ -75,19 +90,25 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         {/* Performance Quick Stats */}
         <div className="mx-4 mb-4 p-4 rounded-xl bg-slate-900/60 border border-slate-800">
-          <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mb-3">Fund Snapshot</p>
-          <div className="space-y-2">
-            {[
-              { label: 'AUM', value: '$1.24M' },
-              { label: 'Sharpe', value: '2.48' },
-              { label: 'MTD PnL', value: '+24.8%', positive: true },
-            ].map(s => (
-              <div key={s.label} className="flex items-center justify-between">
-                <span className="text-xs text-slate-500">{s.label}</span>
-                <span className={`text-xs font-bold ${s.positive ? 'text-emerald-400' : 'text-white'}`}>{s.value}</span>
-              </div>
-            ))}
-          </div>
+          <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mb-3">Live Snapshot</p>
+          {stats.length > 0 ? (
+            <div className="space-y-2">
+              {stats.slice(0, 3).map((s) => (
+                <div key={s.name} className="flex items-center justify-between">
+                  <span className="text-xs text-slate-500">{s.name}</span>
+                  <span className={`text-xs font-bold ${s.changeType === 'positive' ? 'text-emerald-400' : 'text-rose-400'}`}>
+                    {s.value}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <div className="h-4 w-full rounded bg-slate-800 animate-pulse" />
+              <div className="h-4 w-3/4 rounded bg-slate-800 animate-pulse" />
+              <div className="h-4 w-5/6 rounded bg-slate-800 animate-pulse" />
+            </div>
+          )}
         </div>
 
         {/* Wallet */}

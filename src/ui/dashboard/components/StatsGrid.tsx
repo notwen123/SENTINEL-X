@@ -5,10 +5,10 @@ import { motion } from 'framer-motion';
 import { useEffect, useState } from 'react';
 
 const ICONS: Record<string, any> = {
-  'Total AUM': DollarSign,
-  'Realized PnL': BarChart3,
+  'Executed Notional': DollarSign,
+  'Net PnL': BarChart3,
   'Audit Approval Rate': ShieldCheck,
-  'Agent Alpha Score': Zap,
+  'Active Agents': Zap,
 };
 
 type Stat = { name: string; value: string; change: string; changeType: string };

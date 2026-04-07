@@ -4,35 +4,40 @@ import { DbClient } from '../../../db/client';
 
 export async function getDashboardStats() {
   try {
-    // In a real app, we'd query the DB for these aggregates.
-    // For now, we'll return a mix of real DB counts and calculated mocks.
     const audits = await DbClient.getRecentAudits(100);
     const approved = audits.filter(a => a.verdict === 'APPROVED').length;
-    const rate = audits.length > 0 ? (approved / audits.length) * 100 : 98.2;
+    const rate = audits.length > 0 ? (approved / audits.length) * 100 : 0;
+    const executions = await DbClient.getRecentCheckpoints(100);
+    const totalNotional = executions.reduce((sum, row) => sum + Number(row.amountUsd || 0), 0);
+    const netPnl = executions.reduce((sum, row) => {
+      if (row.action === 'SELL') return sum + Number(row.amountUsd || 0);
+      if (row.action === 'BUY') return sum - Number(row.amountUsd || 0);
+      return sum;
+    }, 0);
 
     return [
       {
-        name: 'Total AUM',
-        value: '$1,248,500.00',
-        change: '+12.5%',
+        name: 'Executed Notional',
+        value: new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(totalNotional),
+        change: `${executions.length} events`,
         changeType: 'positive',
       },
       {
-        name: 'Realized PnL',
-        value: '+$45,230.12',
-        change: '+4.2%',
-        changeType: 'positive',
+        name: 'Net PnL',
+        value: `${netPnl >= 0 ? '+' : '-'}${new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(Math.abs(netPnl))}`,
+        change: netPnl >= 0 ? 'positive' : 'negative',
+        changeType: netPnl >= 0 ? 'positive' : 'negative',
       },
       {
         name: 'Audit Approval Rate',
         value: `${rate.toFixed(1)}%`,
-        change: audits.length > 0 ? '+0.2%' : '0.0%',
+        change: audits.length > 0 ? `${audits.length} audits` : '0 audits',
         changeType: 'positive',
       },
       {
-        name: 'Agent Alpha Score',
-        value: '84/100',
-        change: '+2',
+        name: 'Live Checkpoints',
+        value: String(executions.length),
+        change: 'tracked',
         changeType: 'positive',
       },
     ];

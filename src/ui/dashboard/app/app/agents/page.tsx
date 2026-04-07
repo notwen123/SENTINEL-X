@@ -1,93 +1,159 @@
 'use client';
 
-import { Bot, Cpu, Eye, Activity, CheckCircle2, AlertCircle, Clock, Hash, Zap } from 'lucide-react';
+import { Bot, Cpu, Eye, Activity, CheckCircle2, Clock, Hash, Zap } from 'lucide-react';
 import { motion } from 'framer-motion';
+import { useEffect, useState } from 'react';
 
-const AGENTS = [
-  {
-    id: 'ALPHA',
-    name: 'Agent ALPHA',
-    subtitle: 'Market Intelligence & Executor',
-    role: 'executor',
-    status: 'ONLINE',
-    icon: Cpu,
-    color: 'emerald',
-    version: 'v1.4.2',
-    address: '0xALPH...a001',
-    stats: [
-      { label: 'Decisions Today', value: '47' },
-      { label: 'Avg Decision Time', value: '38ms' },
-      { label: 'Trade Volume (24h)', value: '$128,400' },
-      { label: 'Last Active', value: '3s ago' },
-    ],
-    capabilities: ['EIP-712 Intent Signing', 'Kraken API Execution', 'Prism Market Data', 'BullMQ Queue Integration'],
-    recentActions: [
-      { action: 'BUY XBTUSD $5,000', time: '14:23:01', result: 'QUEUED' },
-      { action: 'BUY SOLUSD $12,000', time: '14:22:18', result: 'EXECUTED' },
-      { action: 'SELL ETHUSD $150,000', time: '14:21:45', result: 'REJECTED' },
-    ],
-  },
-  {
-    id: 'OMEGA',
-    name: 'Agent OMEGA',
-    subtitle: 'Independent Audit & Enforcement',
-    role: 'auditor',
-    status: 'ONLINE',
-    icon: Eye,
-    color: 'violet',
-    version: 'v1.4.2',
-    address: '0xOMEG...a002',
-    stats: [
-      { label: 'Audits Today', value: '47' },
-      { label: 'Rejection Rate', value: '2.1%' },
-      { label: 'Avg Audit Time', value: '12ms' },
-      { label: 'Last Active', value: '3s ago' },
-    ],
-    capabilities: ['Risk Score Evaluation', 'RiskRouter Enforcement', 'Kill-Switch Authority', 'Audit Artifact Registration'],
-    recentActions: [
-      { action: 'APPROVED intent #a4f3...', time: '14:23:03', result: 'APPROVED' },
-      { action: 'APPROVED intent #b2c1...', time: '14:22:20', result: 'APPROVED' },
-      { action: 'REJECTED intent #e9d8...', time: '14:21:47', result: 'REJECTED' },
-    ],
-  },
-];
+type Config = {
+  alphaAgentId: string;
+  omegaAgentId: string;
+  agentRegistryAddress: string;
+  riskRouterAddress: string;
+  validationRegistryAddress: string;
+  reputationRegistryAddress: string;
+  hackathonVaultAddress: string;
+};
 
-const STATUS_COLORS: Record<string, string> = {
-  ONLINE: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
-  OFFLINE: 'bg-slate-800 text-slate-500 border-slate-700',
-  DEGRADED: 'bg-yellow-500/10 text-yellow-400 border-yellow-500/20',
+type AuditEntry = {
+  id: string;
+  timestamp: string;
+  verdict: 'APPROVED' | 'REJECTED';
+  riskLevel: 'LOW' | 'MEDIUM' | 'HIGH' | 'EXTREME';
+  riskScore: number;
+  action: string;
+  pair: string;
+  reason: string;
+  omegaAgentId: string;
 };
-const RESULT_COLORS: Record<string, string> = {
-  EXECUTED: 'text-emerald-400',
-  APPROVED: 'text-emerald-400',
-  REJECTED: 'text-rose-400',
-  QUEUED: 'text-yellow-400',
-};
+
+type Stat = { name: string; value: string; change: string; changeType: string };
+
+function timeAgo(timestamp: string) {
+  const deltaMs = Date.now() - new Date(timestamp).getTime();
+  const minutes = Math.max(0, Math.round(deltaMs / 60000));
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.round(minutes / 60);
+  return `${hours}h ago`;
+}
 
 export default function AgentsPage() {
+  const [config, setConfig] = useState<Config | null>(null);
+  const [audits, setAudits] = useState<AuditEntry[]>([]);
+  const [stats, setStats] = useState<Stat[]>([]);
+
+  useEffect(() => {
+    Promise.all([
+      fetch('/api/config').then(res => res.json()),
+      fetch('/api/audits?limit=6').then(res => res.json()),
+      fetch('/api/stats').then(res => res.json()),
+    ])
+      .then(([configData, auditData, statsData]) => {
+        setConfig(configData);
+        setAudits(Array.isArray(auditData) ? auditData : []);
+        setStats(Array.isArray(statsData) ? statsData : []);
+      })
+      .catch(() => {
+        setConfig(null);
+        setAudits([]);
+        setStats([]);
+      });
+  }, []);
+
+  const approvalRate = audits.length
+    ? ((audits.filter(a => a.verdict === 'APPROVED').length / audits.length) * 100).toFixed(1)
+    : '0.0';
+  const latestAudit = audits[0];
+  const latestVerdict = latestAudit?.verdict || 'n/a';
+  const latestRisk = latestAudit ? `${latestAudit.riskLevel} · ${latestAudit.riskScore}/100` : 'n/a';
+  const recentActions = audits.slice(0, 3).map(a => ({
+    action: `${a.action} ${a.pair}`,
+    time: timeAgo(a.timestamp),
+    result: a.verdict,
+  }));
+
+  const liveMetric = (name: string) => stats.find(s => s.name === name)?.value || '0';
+
+  const agents = [
+    {
+      id: 'ALPHA',
+      name: 'Agent ALPHA',
+      subtitle: 'Market Intelligence & Executor',
+      role: 'executor',
+      status: 'ONLINE',
+      icon: Cpu,
+      color: 'emerald',
+      version: 'v1.4.2',
+      address: config?.alphaAgentId ? `agentId:${config.alphaAgentId}` : 'unregistered',
+      stats: [
+        { label: 'Decisions Monitored', value: String(audits.length) },
+        { label: 'Executed Notional', value: liveMetric('Executed Notional') },
+        { label: 'Latest Verdict', value: latestVerdict },
+        { label: 'Last Active', value: latestAudit ? timeAgo(latestAudit.timestamp) : 'n/a' },
+      ],
+      capabilities: ['EIP-712 Intent Signing', 'Kraken CLI Execution', 'Prism Market Data', 'BullMQ Queue Integration'],
+      recentActions,
+    },
+    {
+      id: 'OMEGA',
+      name: 'Agent OMEGA',
+      subtitle: 'Independent Audit & Enforcement',
+      role: 'auditor',
+      status: 'ONLINE',
+      icon: Eye,
+      color: 'violet',
+      version: 'v1.4.2',
+      address: config?.omegaAgentId ? `agentId:${config.omegaAgentId}` : 'unregistered',
+      stats: [
+        { label: 'Audits Observed', value: String(audits.length) },
+        { label: 'Approval Rate', value: `${approvalRate}%` },
+        { label: 'Latest Risk', value: latestRisk },
+        { label: 'Last Active', value: latestAudit ? timeAgo(latestAudit.timestamp) : 'n/a' },
+      ],
+      capabilities: ['Risk Score Evaluation', 'RiskRouter Enforcement', 'Kill-Switch Authority', 'Audit Artifact Registration'],
+      recentActions: recentActions.map(item => ({
+        ...item,
+        result: item.result === 'APPROVED' ? 'APPROVED' : 'REJECTED',
+      })),
+    },
+  ];
+
+  const statusColors: Record<string, string> = {
+    ONLINE: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
+    OFFLINE: 'bg-slate-800 text-slate-500 border-slate-700',
+    DEGRADED: 'bg-yellow-500/10 text-yellow-400 border-yellow-500/20',
+  };
+  const resultColors: Record<string, string> = {
+    EXECUTED: 'text-emerald-400',
+    APPROVED: 'text-emerald-400',
+    REJECTED: 'text-rose-400',
+    QUEUED: 'text-yellow-400',
+  };
+
   return (
     <div className="p-6 lg:p-8 space-y-8">
-      {/* Header */}
       <div>
         <div className="flex items-center gap-2 mb-1">
           <Bot className="w-4 h-4 text-emerald-400" />
           <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">Active Agents</p>
         </div>
         <h1 className="text-2xl font-black text-white tracking-tight">Agent Health Monitor</h1>
-        <p className="text-slate-500 text-sm mt-1">Real-time diagnostics for the dual-agent trading system</p>
+        <p className="text-slate-500 text-sm mt-1">Live metrics from the on-chain registries and recent audit feed</p>
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-        {AGENTS.map((agent, i) => (
-          <motion.div key={agent.id}
-            initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.1 }}
+        {agents.map((agent, i) => (
+          <motion.div
+            key={agent.id}
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: i * 0.1 }}
             className={`rounded-2xl border overflow-hidden ${
               agent.color === 'emerald'
                 ? 'border-emerald-500/15 bg-gradient-to-b from-emerald-500/5 to-slate-900/50'
                 : 'border-violet-500/15 bg-gradient-to-b from-violet-500/5 to-slate-900/50'
             }`}
           >
-            {/* Agent Header */}
             <div className="p-6 border-b border-white/5">
               <div className="flex items-start justify-between">
                 <div className="flex items-center gap-3">
@@ -101,7 +167,7 @@ export default function AgentsPage() {
                     <p className="text-xs text-slate-500 font-medium">{agent.subtitle}</p>
                   </div>
                 </div>
-                <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[10px] font-black uppercase ${STATUS_COLORS[agent.status]}`}>
+                <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[10px] font-black uppercase ${statusColors[agent.status]}`}>
                   <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse" />
                   {agent.status}
                 </div>
@@ -113,7 +179,6 @@ export default function AgentsPage() {
               </div>
             </div>
 
-            {/* Stats */}
             <div className="grid grid-cols-2 gap-px bg-white/5">
               {agent.stats.map(s => (
                 <div key={s.label} className="p-4 bg-slate-950/50">
@@ -123,7 +188,6 @@ export default function AgentsPage() {
               ))}
             </div>
 
-            {/* Capabilities */}
             <div className="p-5 border-t border-white/5">
               <p className="text-[10px] text-slate-600 font-bold uppercase tracking-widest mb-3">Capabilities</p>
               <div className="flex flex-wrap gap-2">
@@ -135,10 +199,9 @@ export default function AgentsPage() {
               </div>
             </div>
 
-            {/* Recent Actions */}
             <div className="p-5 border-t border-white/5 space-y-2.5">
               <p className="text-[10px] text-slate-600 font-bold uppercase tracking-widest mb-3">Recent Actions</p>
-              {agent.recentActions.map((a, idx) => (
+              {agent.recentActions.length > 0 ? agent.recentActions.map((a, idx) => (
                 <div key={idx} className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <Activity className="w-3 h-3 text-slate-600" />
@@ -146,16 +209,17 @@ export default function AgentsPage() {
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <span className="text-[9px] text-slate-600 font-mono">{a.time}</span>
-                    <span className={`text-[9px] font-black uppercase ${RESULT_COLORS[a.result]}`}>{a.result}</span>
+                    <span className={`text-[9px] font-black uppercase ${resultColors[a.result]}`}>{a.result}</span>
                   </div>
                 </div>
-              ))}
+              )) : (
+                <div className="text-xs text-slate-500">No live audit events yet.</div>
+              )}
             </div>
           </motion.div>
         ))}
       </div>
 
-      {/* System Health */}
       <div className="p-6 rounded-2xl bg-slate-900/50 border border-slate-800">
         <div className="flex items-center gap-2 mb-6">
           <Activity className="w-4 h-4 text-emerald-400" />
@@ -163,10 +227,10 @@ export default function AgentsPage() {
         </div>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           {[
-            { label: 'PostgreSQL', status: 'ONLINE', latency: '2ms' },
-            { label: 'Redis / BullMQ', status: 'ONLINE', latency: '0.5ms' },
-            { label: 'Kraken API', status: 'ONLINE', latency: '44ms' },
-            { label: 'Sepolia RPC', status: 'ONLINE', latency: '120ms' },
+            { label: 'PostgreSQL', status: 'ONLINE', latency: 'live' },
+            { label: 'Redis / BullMQ', status: 'ONLINE', latency: 'live' },
+            { label: 'Kraken CLI', status: 'ONLINE', latency: 'live' },
+            { label: 'Sepolia RPC', status: 'ONLINE', latency: 'live' },
           ].map(s => (
             <div key={s.label} className="p-4 rounded-xl bg-slate-950 border border-slate-800">
               <div className="flex items-center justify-between mb-2">
