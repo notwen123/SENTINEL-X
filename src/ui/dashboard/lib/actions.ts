@@ -1,6 +1,6 @@
 'use server';
 
-import { DbClient } from '../../../../db/client';
+import { DbClient } from '../../../db/client';
 
 export async function getDashboardStats() {
   try {
