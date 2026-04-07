@@ -23,6 +23,7 @@ async function main() {
   const registryAddress   = process.env.AGENT_REGISTRY_ADDRESS!;
   const routerAddress     = process.env.RISK_ROUTER_ADDRESS!;
   const validationAddress = process.env.VALIDATION_REGISTRY_ADDRESS!;
+  const reputationAddress = process.env.REPUTATION_REGISTRY_ADDRESS!;
 
   const provider       = new ethers.JsonRpcProvider(rpcUrl);
   const operatorSigner = new ethers.Wallet(privateKey, provider);
@@ -46,7 +47,13 @@ async function main() {
       });
 
   // Init OMEGA
-  const omega = new OmegaAgent(omegaWallet, validationAddress, registryAddress, 11155111);
+  const omega = new OmegaAgent(
+    omegaWallet,
+    validationAddress,
+    reputationAddress,
+    registryAddress,
+    11155111
+  );
   await omega.register(operatorSigner);
 
   // Init RiskRouter
